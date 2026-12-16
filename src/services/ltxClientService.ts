@@ -5,6 +5,87 @@ import {
   LtxAudioSettingsState,
 } from '../components/LtxAudioControls';
 
+export const DEFAULT_LTX_SPACE_URL = 'https://huggingface.co/spaces/rdata92/LTX-2.3-10Eros';
+const DEFAULT_LTX_SPACE_HOST = 'https://rdata92-ltx-2-3-10eros.hf.space';
+
+export function resolveLtxSpaceTargets(rawSpaceUrl?: string): {
+  connectTarget: string;
+  spaceHost: string;
+  displayLabel: string;
+} {
+  let trimmed = (rawSpaceUrl || '').trim();
+  if (!trimmed || /^https?:\/?\/?$/i.test(trimmed)) {
+    trimmed = DEFAULT_LTX_SPACE_URL;
+  }
+
+  // Strip trailing slashes
+  trimmed = trimmed.replace(/\/+$/, '');
+
+  // Case 1: Hugging Face Space page URL: https://huggingface.co/spaces/owner/repo
+  const hfPageMatch = trimmed.match(/(?:https?:\/\/)?(?:www\.)?huggingface\.co\/spaces\/([^\/\s?#]+)\/([^\/\s?#]+)/i);
+  if (hfPageMatch) {
+    const owner = hfPageMatch[1];
+    const repo = hfPageMatch[2];
+    const connectTarget = `${owner}/${repo}`;
+    const cleanOwner = owner.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    const cleanRepo = repo.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    return {
+      connectTarget,
+      spaceHost: `https://${cleanOwner}-${cleanRepo}.hf.space`,
+      displayLabel: connectTarget,
+    };
+  }
+
+  // Case 2: Direct .hf.space URL (with or without protocol)
+  if (trimmed.includes('.hf.space')) {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const parsed = new URL(withProto);
+      return {
+        connectTarget: parsed.origin,
+        spaceHost: parsed.origin,
+        displayLabel: parsed.host,
+      };
+    } catch {
+      const cleanHost = withProto.replace(/\/+$/, '');
+      return {
+        connectTarget: cleanHost,
+        spaceHost: cleanHost,
+        displayLabel: cleanHost,
+      };
+    }
+  }
+
+  // Case 3: Plain owner/repo format (not a full URL)
+  if (!/^https?:\/\//i.test(trimmed) && /^[^\/\s?#]+\/[^\/\s?#]+$/.test(trimmed)) {
+    const [owner, repo] = trimmed.split('/');
+    const cleanOwner = owner.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    const cleanRepo = repo.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    return {
+      connectTarget: `${owner}/${repo}`,
+      spaceHost: `https://${cleanOwner}-${cleanRepo}.hf.space`,
+      displayLabel: `${owner}/${repo}`,
+    };
+  }
+
+  // Case 4: Custom Gradio URL
+  const fallbackUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(fallbackUrl);
+    return {
+      connectTarget: parsed.origin,
+      spaceHost: parsed.origin,
+      displayLabel: parsed.host,
+    };
+  } catch {
+    return {
+      connectTarget: 'rdata92/LTX-2.3-10Eros',
+      spaceHost: DEFAULT_LTX_SPACE_HOST,
+      displayLabel: 'rdata92/LTX-2.3-10Eros',
+    };
+  }
+}
+
 export interface LtxClientParams {
   startImage: string;
   prompt: string;
@@ -32,7 +113,7 @@ export async function generateLtxVideoClientSide(params: LtxClientParams): Promi
     startImage,
     prompt,
     duration = 4.0,
-    spaceUrl = 'https://huggingface.co/spaces/rdata92/LTX-2.3-10Eros',
+    spaceUrl = DEFAULT_LTX_SPACE_URL,
     tokens = [''],
     lastWorkingIndex = 0,
     kfLastImage,
@@ -73,7 +154,8 @@ export async function generateLtxVideoClientSide(params: LtxClientParams): Promi
     const token = tokenList[i];
     
     try {
-      onStatusUpdate?.(`Menghubungkan ke Hugging Face Space (Token #${i + 1})...`);
+      const resolvedTarget = resolveLtxSpaceTargets(spaceUrl);
+      onStatusUpdate?.(`Menghubungkan ke Space ${resolvedTarget.displayLabel} (Token #${i + 1})...`);
       
       const clientOptions: any = {
         timeout: 300000,
@@ -82,8 +164,8 @@ export async function generateLtxVideoClientSide(params: LtxClientParams): Promi
         clientOptions.hf_token = token.trim();
       }
 
-      const client = await Client.connect(spaceUrl.replace('https://huggingface.co/spaces/', ''), clientOptions);
-      onStatusUpdate?.("Terhubung ke Space! Mengirim parameter video & keyframes...");
+      const client = await Client.connect(resolvedTarget.connectTarget, clientOptions);
+      onStatusUpdate?.(`Terhubung ke ${resolvedTarget.displayLabel}! Mengirim parameter video & keyframes...`);
 
       const enhancedPrompt = prompt.trim().toLowerCase().includes('audio intent')
         ? prompt
@@ -150,7 +232,11 @@ export async function generateLtxVideoClientSide(params: LtxClientParams): Promi
         throw new Error("URL video tidak ditemukan dalam respons Space.");
       }
 
-      const spaceHost = spaceUrl.includes('hf.space') ? spaceUrl.replace(/\/+$/, '') : 'https://rdata92-ltx-2-3-10eros.hf.space';
+      const clientRoot = (client as any)?.config?.root;
+      const spaceHost =
+        typeof clientRoot === 'string' && /^https?:\/\//i.test(clientRoot)
+          ? clientRoot.replace(/\/+$/, '')
+          : resolvedTarget.spaceHost;
       if (videoUrl.startsWith('/file=') || videoUrl.startsWith('/gradio_api/file=')) {
         videoUrl = `${spaceHost}${videoUrl}`;
       } else if (!videoUrl.startsWith('http://') && !videoUrl.startsWith('https://') && !videoUrl.startsWith('data:')) {
