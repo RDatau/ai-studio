@@ -42,10 +42,16 @@ import {
   DEFAULT_LTX_AUDIO_SETTINGS,
   LtxAudioSettingsState,
 } from './components/LtxAudioControls';
-import { generateQwenImageClientSide as generateQwenImageT2I } from './services/qwenGenerateClientService';
+import { HFSpaceUrlInput } from './components/HFSpaceUrlInput';
+import {
+  generateQwenImageClientSide as generateQwenImageT2I,
+  DEFAULT_QWEN_GEN_SPACE_URL,
+} from './services/qwenGenerateClientService';
 import {
   generateQwenImageClientSide as generateQwenImageI2I,
   addDerivedConditioningClientSide,
+  DEFAULT_QWEN_EDIT_STANDARD_SPACE_URL,
+  DEFAULT_QWEN_EDIT_RAPID_SPACE_URL,
 } from './services/qwenClientService';
 import {
   generateLtxVideoClientSide,
@@ -231,6 +237,9 @@ export default function App() {
   };
 
   // Generator inputs
+  const [genSpaceUrl, setGenSpaceUrl] = useState<string>(() => {
+    return localStorage.getItem('qwen_gen_space_url') || DEFAULT_QWEN_GEN_SPACE_URL;
+  });
   const [prompt, setPrompt] = useState('');
   const [size, setSize] = useState('1024x1024 (1:1)');
   const [steps, setSteps] = useState(28);
@@ -240,6 +249,13 @@ export default function App() {
   const [isEnhancing, setIsEnhancing] = useState(false);
 
   // Editor inputs
+  const [editSpaceUrls, setEditSpaceUrls] = useState<Record<string, string>>(() => {
+    try {
+      const saved = localStorage.getItem('qwen_edit_space_urls');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {};
+  });
   const [editPrompt, setEditPrompt] = useState('');
   const [mainImage, setMainImage] = useState<string | null>(null);
   const [extraImages, setExtraImages] = useState<string[]>([]);
@@ -249,6 +265,20 @@ export default function App() {
   const [editLoraScale, setEditLoraScale] = useState(1.0);
   const [rapidAioSettings, setRapidAioSettings] = useState<RapidAioSettingsState>(DEFAULT_RAPID_AIO_SETTINGS);
   const [isAddingDerived, setIsAddingDerived] = useState(false);
+
+  const defaultEditSpaceUrl =
+    editSpace === RAPID_AIO_SPACE_ID
+      ? DEFAULT_QWEN_EDIT_RAPID_SPACE_URL
+      : DEFAULT_QWEN_EDIT_STANDARD_SPACE_URL;
+  const activeEditSpaceUrl = editSpaceUrls[editSpace] ?? defaultEditSpaceUrl;
+
+  const handleEditSpaceUrlChange = (val: string) => {
+    setEditSpaceUrls(prev => {
+      const next = { ...prev, [editSpace]: val };
+      localStorage.setItem('qwen_edit_space_urls', JSON.stringify(next));
+      return next;
+    });
+  };
 
   // Video Generator Inputs (LTX 2.3)
   const [vidSpaceUrl, setVidSpaceUrl] = useState<string>(() => {
@@ -502,6 +532,7 @@ export default function App() {
         seed,
         randomize_seed: randomizeSeed,
         lora_scale: loraScale,
+        spaceUrl: genSpaceUrl.trim() || DEFAULT_QWEN_GEN_SPACE_URL,
         tokens,
         lastWorkingIndex,
         onStatusUpdate: (status) => setLoadingMessage(status)
@@ -578,7 +609,8 @@ export default function App() {
         baseImage: mainImage,
         inputImage2: isRapidAio ? rapidAioSettings.inputImage2 : null,
         prompt: editPrompt,
-        spaceUrl: editSpace ? `https://huggingface.co/spaces/${editSpace}` : undefined,
+        spaceUrl: activeEditSpaceUrl.trim() || defaultEditSpaceUrl,
+        isRapidAio,
         tokens,
         steps: activeSteps,
         seed: activeSeed,
@@ -681,6 +713,7 @@ export default function App() {
         additionalImages: extraImages,
         derivedType: rapidAioSettings.derivedType,
         useGpu: rapidAioSettings.derivedUseGpu,
+        spaceUrl: (editSpaceUrls[RAPID_AIO_SPACE_ID] || '').trim() || DEFAULT_QWEN_EDIT_RAPID_SPACE_URL,
         tokens,
       });
       const derivedBase64 = await convertToPngBase64(derivedImageUrl);
@@ -1302,6 +1335,18 @@ export default function App() {
               {activeTab === 'generate' && (
                 /* Generate Form */
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-xl">
+                  <HFSpaceUrlInput
+                    id="qwen-gen-space-url"
+                    value={genSpaceUrl}
+                    defaultUrl={DEFAULT_QWEN_GEN_SPACE_URL}
+                    onChange={(val) => {
+                      setGenSpaceUrl(val);
+                      localStorage.setItem('qwen_gen_space_url', val);
+                    }}
+                    helperSuffix="semua parameter prompt, ukuran, steps, seed, dan LoRA tetap dikirim sama."
+                    accent="purple"
+                  />
+
                   <div className="flex items-center justify-between">
                     <label className="text-sm font-semibold text-slate-200">Prompt Description</label>
                     <div className="flex items-center space-x-2">
@@ -1447,6 +1492,19 @@ export default function App() {
                       <option value="bennie2390/Qwen-Image-Edit-Rapid-AIO-Loras-Experimental">Qwen-Image-Edit Rapid AIO & LoRAs (Experimental)</option>
                     </select>
                   </div>
+
+                  <HFSpaceUrlInput
+                    id="qwen-edit-space-url"
+                    value={activeEditSpaceUrl}
+                    defaultUrl={defaultEditSpaceUrl}
+                    onChange={handleEditSpaceUrlChange}
+                    helperSuffix={
+                      editSpace === RAPID_AIO_SPACE_ID
+                        ? 'semua parameter Rapid AIO (/infer), style, gambar, seed, dan pengaturan lanjutan tetap dikirim sama.'
+                        : 'semua parameter edit (/edit), gambar referensi, steps, seed, dan LoRA tetap dikirim sama.'
+                    }
+                    accent="purple"
+                  />
 
                   <div>
                     <label className="text-sm font-semibold text-slate-200 mb-2 block">Main Reference Image</label>

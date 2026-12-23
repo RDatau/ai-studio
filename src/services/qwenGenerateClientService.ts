@@ -1,4 +1,7 @@
 import { Client } from '@gradio/client';
+import { resolveHFSpaceTargets, resolveGradioFileUrl } from '../utils/hfSpaceUrl';
+
+export const DEFAULT_QWEN_GEN_SPACE_URL = 'https://huggingface.co/spaces/rdata92/qwen-image-21-uncensored';
 
 export interface QwenGenerateParams {
   prompt: string;
@@ -7,6 +10,7 @@ export interface QwenGenerateParams {
   seed?: number;
   randomize_seed?: boolean;
   lora_scale?: number;
+  spaceUrl?: string;
   tokens: string[];
   lastWorkingIndex?: number;
   onStatusUpdate?: (status: string) => void;
@@ -20,6 +24,7 @@ export async function generateQwenImageClientSide(params: QwenGenerateParams): P
     seed = 0,
     randomize_seed = true,
     lora_scale = 1.0,
+    spaceUrl = DEFAULT_QWEN_GEN_SPACE_URL,
     tokens = [''],
     lastWorkingIndex = 0,
     onStatusUpdate
@@ -28,13 +33,6 @@ export async function generateQwenImageClientSide(params: QwenGenerateParams): P
   const tokenList = Array.isArray(tokens) && tokens.length > 0 ? tokens : [''];
   const startIndex = (Number(lastWorkingIndex) || 0) % tokenList.length;
 
-  let width = 1024;
-  let height = 1024;
-  if (size.includes('1344x768')) { width = 1344; height = 768; }
-  else if (size.includes('768x1344')) { width = 768; height = 1344; }
-  else if (size.includes('1184x864')) { width = 1184; height = 864; }
-  else if (size.includes('864x1184')) { width = 864; height = 1184; }
-
   let lastError: any = null;
 
   for (let attempt = 0; attempt < tokenList.length; attempt++) {
@@ -42,7 +40,8 @@ export async function generateQwenImageClientSide(params: QwenGenerateParams): P
     const token = tokenList[i];
     
     try {
-      onStatusUpdate?.(`Menghubungkan ke Qwen Space (Token #${i + 1})...`);
+      const resolvedTarget = resolveHFSpaceTargets(spaceUrl, DEFAULT_QWEN_GEN_SPACE_URL);
+      onStatusUpdate?.(`Menghubungkan ke Space ${resolvedTarget.displayLabel} (Token #${i + 1})...`);
       
       const clientOptions: any = {
         timeout: 300000,
@@ -51,8 +50,8 @@ export async function generateQwenImageClientSide(params: QwenGenerateParams): P
         clientOptions.hf_token = token.trim();
       }
 
-      const client = await Client.connect('rdata92/qwen-image-21-uncensored', clientOptions);
-      onStatusUpdate?.("Terhubung! Mengirim tugas generate gambar...");
+      const client = await Client.connect(resolvedTarget.connectTarget, clientOptions);
+      onStatusUpdate?.(`Terhubung ke ${resolvedTarget.displayLabel}! Mengirim tugas generate gambar...`);
 
       const response = await client.predict('/generate', {
         prompt,
@@ -73,9 +72,7 @@ export async function generateQwenImageClientSide(params: QwenGenerateParams): P
         throw new Error("URL gambar tidak ditemukan dalam respons Space.");
       }
 
-      if (imageUrl.startsWith('/file=') || imageUrl.startsWith('/gradio_api/file=')) {
-        imageUrl = `https://rdata92-qwen-image-21-uncensored.hf.space${imageUrl}`;
-      }
+      imageUrl = resolveGradioFileUrl(imageUrl, client, resolvedTarget.spaceHost);
 
       onStatusUpdate?.("Gambar berhasil dirender!");
       return { imageUrl, usedIndex: i };

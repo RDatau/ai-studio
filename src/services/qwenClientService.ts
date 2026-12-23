@@ -1,10 +1,15 @@
 import { Client } from '@gradio/client';
+import { resolveHFSpaceTargets, resolveGradioFileUrl } from '../utils/hfSpaceUrl';
+
+export const DEFAULT_QWEN_EDIT_STANDARD_SPACE_URL = 'https://huggingface.co/spaces/rdata92/qwen-image-21-uncensored';
+export const DEFAULT_QWEN_EDIT_RAPID_SPACE_URL = 'https://huggingface.co/spaces/bennie2390/Qwen-Image-Edit-Rapid-AIO-Loras-Experimental';
 
 export interface QwenClientParams {
   baseImage: string;
   inputImage2?: string | null;
   prompt: string;
   spaceUrl?: string;
+  isRapidAio?: boolean;
   tokens: string[];
   steps?: number;
   seed?: number;
@@ -33,7 +38,8 @@ export async function generateQwenImageClientSide(params: QwenClientParams): Pro
     baseImage,
     inputImage2 = null,
     prompt,
-    spaceUrl = 'https://huggingface.co/spaces/bennie2390/Qwen-Image-Edit-Rapid-AIO-Loras-Experimental',
+    spaceUrl,
+    isRapidAio,
     tokens = [''],
     steps = 28,
     seed = 0,
@@ -91,7 +97,16 @@ export async function generateQwenImageClientSide(params: QwenClientParams): Pro
     const token = tokenList[i];
     
     try {
-      onStatusUpdate?.(`Menghubungkan ke Qwen Space (Token #${i + 1})...`);
+      const effectiveIsRapidAio =
+        isRapidAio !== undefined
+          ? isRapidAio
+          : (spaceUrl || '').includes('bennie2390/Qwen-Image-Edit-Rapid-AIO-Loras-Experimental');
+      const defaultUrl = effectiveIsRapidAio
+        ? DEFAULT_QWEN_EDIT_RAPID_SPACE_URL
+        : DEFAULT_QWEN_EDIT_STANDARD_SPACE_URL;
+      const resolvedTarget = resolveHFSpaceTargets(spaceUrl, defaultUrl);
+
+      onStatusUpdate?.(`Menghubungkan ke Space ${resolvedTarget.displayLabel} (Token #${i + 1})...`);
       
       const clientOptions: any = {
         timeout: 300000,
@@ -100,14 +115,13 @@ export async function generateQwenImageClientSide(params: QwenClientParams): Pro
         clientOptions.hf_token = token.trim();
       }
 
-      const host = spaceUrl.replace('https://huggingface.co/spaces/', '');
-      const client = await Client.connect(host, clientOptions);
-      onStatusUpdate?.("Terhubung! Mengirim tugas edit gambar ke ZeroGPU...");
+      const client = await Client.connect(resolvedTarget.connectTarget, clientOptions);
+      onStatusUpdate?.(`Terhubung ke ${resolvedTarget.displayLabel}! Mengirim tugas edit gambar ke ZeroGPU...`);
 
       let endpoint = '/infer';
       let payload: any = {};
 
-      if (spaceUrl.includes('bennie2390/Qwen-Image-Edit-Rapid-AIO-Loras-Experimental')) {
+      if (effectiveIsRapidAio) {
         endpoint = '/infer';
         payload = {
           input_image_1: baseBlob,
@@ -156,10 +170,7 @@ export async function generateQwenImageClientSide(params: QwenClientParams): Pro
         throw new Error("URL gambar tidak ditemukan dalam respons Space.");
       }
 
-      if (imageUrl.startsWith('/file=') || imageUrl.startsWith('/gradio_api/file=')) {
-        const spaceHost = spaceUrl.includes('hf.space') ? spaceUrl : 'https://bennie2390-qwen-image-edit-rapid-aio-loras-experimental.hf.space';
-        imageUrl = `${spaceHost}${imageUrl}`;
-      }
+      imageUrl = resolveGradioFileUrl(imageUrl, client, resolvedTarget.spaceHost);
 
       const returnedSeed = typeof outputData[1] === 'number' ? outputData[1] : undefined;
 
@@ -181,9 +192,10 @@ export async function addDerivedConditioningClientSide(params: {
   additionalImages: string[];
   derivedType: string;
   useGpu: boolean;
+  spaceUrl?: string;
   tokens: string[];
 }): Promise<{ derivedImageUrl: string }> {
-  const { baseImage, additionalImages, derivedType, useGpu, tokens } = params;
+  const { baseImage, additionalImages, derivedType, useGpu, spaceUrl, tokens } = params;
   if (!baseImage) throw new Error('Please upload Image 1 first.');
   if (derivedType === 'None') throw new Error('Please select a Derived Type first.');
 
@@ -193,6 +205,7 @@ export async function addDerivedConditioningClientSide(params: {
     if (imgUrl) extraBlobs.push(await fetch(imgUrl).then(r => r.blob()));
   }
 
+  const resolvedTarget = resolveHFSpaceTargets(spaceUrl, DEFAULT_QWEN_EDIT_RAPID_SPACE_URL);
   const tokenList = Array.isArray(tokens) && tokens.length > 0 ? tokens : [''];
   let lastError: any = null;
 
@@ -201,7 +214,7 @@ export async function addDerivedConditioningClientSide(params: {
       const clientOptions: any = { timeout: 180000 };
       if (token && token.trim()) clientOptions.hf_token = token.trim();
 
-      const client = await Client.connect('bennie2390/Qwen-Image-Edit-Rapid-AIO-Loras-Experimental', clientOptions);
+      const client = await Client.connect(resolvedTarget.connectTarget, clientOptions);
       const response = await client.predict('/add_derived_ref', {
         img1: baseBlob,
         existing_extra: extraBlobs.map(b => ({ image: b })),
@@ -221,9 +234,7 @@ export async function addDerivedConditioningClientSide(params: {
       }
       if (!derivedUrl) throw new Error('Derived conditioning did not return an image.');
 
-      if (derivedUrl.startsWith('/file=') || derivedUrl.startsWith('/gradio_api/file=')) {
-        derivedUrl = `https://bennie2390-qwen-image-edit-rapid-aio-loras-experimental.hf.space${derivedUrl}`;
-      }
+      derivedUrl = resolveGradioFileUrl(derivedUrl, client, resolvedTarget.spaceHost);
 
       return { derivedImageUrl: derivedUrl };
     } catch (e: any) {
