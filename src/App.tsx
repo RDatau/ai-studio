@@ -44,7 +44,7 @@ import {
   DEFAULT_LTX_AUDIO_SETTINGS,
   LtxAudioSettingsState,
 } from './components/LtxAudioControls';
-import { HFSpaceUrlInput } from './components/HFSpaceUrlInput';
+import { HFSpaceUrlInput, pushSpaceUrlHistory } from './components/HFSpaceUrlInput';
 import { SteppeUpscaleControls } from './components/SteppeUpscaleControls';
 import { ImageCompareSlider } from './components/ImageCompareSlider';
 import { UniversalSpaceTab } from './components/UniversalSpaceTab';
@@ -574,6 +574,9 @@ export default function App() {
       const tokens = getTokensArray();
       const lastWorkingIndex = Number(localStorage.getItem('qwen_gen_last_working_index') || 0);
 
+      const activeGenSpaceUrl = genSpaceUrl.trim() || DEFAULT_QWEN_GEN_SPACE_URL;
+      pushSpaceUrlHistory('qwen_gen_space_url_history', activeGenSpaceUrl);
+
       const result = await generateQwenImageT2I({
         prompt,
         size,
@@ -581,7 +584,7 @@ export default function App() {
         seed,
         randomize_seed: randomizeSeed,
         lora_scale: loraScale,
-        spaceUrl: genSpaceUrl.trim() || DEFAULT_QWEN_GEN_SPACE_URL,
+        spaceUrl: activeGenSpaceUrl,
         tokens,
         lastWorkingIndex,
         onStatusUpdate: (status) => setLoadingMessage(status)
@@ -654,11 +657,17 @@ export default function App() {
       const activeSeed = isRapidAio ? rapidAioSettings.seed : editSeed;
       const activeRandomizeSeed = isRapidAio ? rapidAioSettings.randomizeSeed : editRandomizeSeed;
 
+      const editSpaceUrlToUse = activeEditSpaceUrl.trim() || defaultEditSpaceUrl;
+      const editHistoryKey = isRapidAio
+        ? 'qwen_edit_rapid_space_url_history'
+        : 'qwen_edit_std_space_url_history';
+      pushSpaceUrlHistory(editHistoryKey, editSpaceUrlToUse);
+
       const result = await generateQwenImageI2I({
         baseImage: mainImage,
         inputImage2: isRapidAio ? rapidAioSettings.inputImage2 : null,
         prompt: editPrompt,
-        spaceUrl: activeEditSpaceUrl.trim() || defaultEditSpaceUrl,
+        spaceUrl: editSpaceUrlToUse,
         isRapidAio,
         tokens,
         steps: activeSteps,
@@ -793,11 +802,18 @@ export default function App() {
       const tokens = getTokensArray();
       const lastWorkingIndex = Number(localStorage.getItem('video_token_last_working_index') || 0);
 
+      const activeVidSpaceUrl = vidSpaceUrl.trim() || DEFAULT_LTX_SPACE_URL;
+      pushSpaceUrlHistory(
+        'ltx_video_space_url_history',
+        activeVidSpaceUrl,
+        resolveLtxSpaceTargets(activeVidSpaceUrl).displayLabel
+      );
+
       const result = await generateLtxVideoClientSide({
         startImage: vidImage,
         prompt: vidPrompt,
         duration: vidSeconds || 4.0,
-        spaceUrl: vidSpaceUrl.trim() || DEFAULT_LTX_SPACE_URL,
+        spaceUrl: activeVidSpaceUrl,
         tokens,
         lastWorkingIndex,
         kfLastImage: vidLastFrame,
@@ -926,10 +942,13 @@ export default function App() {
       const tokens = getTokensArray();
       const lastWorkingIndex = Number(localStorage.getItem('steppe_upscale_last_working_index') || 0);
 
+      const activeUpscaleSpaceUrl = upscaleSpaceUrl.trim() || DEFAULT_STEPPE_SPACE_URL;
+      pushSpaceUrlHistory('steppe_upscale_space_url_history', activeUpscaleSpaceUrl);
+
       const result = await upscaleImageClientSide({
         image: upscaleInput,
         settings: upscaleSettings,
-        spaceUrl: upscaleSpaceUrl.trim() || DEFAULT_STEPPE_SPACE_URL,
+        spaceUrl: activeUpscaleSpaceUrl,
         tokens,
         lastWorkingIndex,
         onStatusUpdate: (status) => setLoadingMessage(status),
@@ -1566,6 +1585,7 @@ export default function App() {
                     }}
                     helperSuffix="semua parameter prompt, ukuran, steps, seed, dan LoRA tetap dikirim sama."
                     accent="purple"
+                    historyKey="qwen_gen_space_url_history"
                   />
 
                   <div className="flex items-center justify-between">
@@ -1725,6 +1745,11 @@ export default function App() {
                         : 'semua parameter edit (/edit), gambar referensi, steps, seed, dan LoRA tetap dikirim sama.'
                     }
                     accent="purple"
+                    historyKey={
+                      editSpace === RAPID_AIO_SPACE_ID
+                        ? 'qwen_edit_rapid_space_url_history'
+                        : 'qwen_edit_std_space_url_history'
+                    }
                   />
 
                   <div>
@@ -1861,69 +1886,19 @@ export default function App() {
               {activeTab === 'video' && (
                 /* Video Generator Form (LTX 2.3) */
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-xl">
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="ltx-space-url" className="text-xs font-semibold text-slate-200 flex items-center space-x-1.5">
-                        <Link2 className="h-3.5 w-3.5 text-pink-400" />
-                        <span>Link Hugging Face Space (Cadangan / Pengganti)</span>
-                      </label>
-                      {vidSpaceUrl.trim() !== DEFAULT_LTX_SPACE_URL && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setVidSpaceUrl(DEFAULT_LTX_SPACE_URL);
-                            localStorage.setItem('ltx_video_space_url', DEFAULT_LTX_SPACE_URL);
-                          }}
-                          className="text-[11px] text-slate-400 hover:text-pink-300 flex items-center space-x-1 transition"
-                          title="Kembalikan ke Space default"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          <span>Reset Default</span>
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="ltx-space-url"
-                        type="text"
-                        value={vidSpaceUrl}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setVidSpaceUrl(val);
-                          localStorage.setItem('ltx_video_space_url', val);
-                        }}
-                        placeholder={DEFAULT_LTX_SPACE_URL}
-                        className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-pink-500 transition font-mono"
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            const clip = await navigator.clipboard.readText();
-                            if (clip && clip.trim()) {
-                              const cleaned = clip.trim();
-                              setVidSpaceUrl(cleaned);
-                              localStorage.setItem('ltx_video_space_url', cleaned);
-                            }
-                          } catch {
-                            document.getElementById('ltx-space-url')?.focus();
-                          }
-                        }}
-                        className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center space-x-1.5 transition shrink-0"
-                        title="Tempel link Space dari clipboard"
-                      >
-                        <Copy className="h-3.5 w-3.5 text-pink-400" />
-                        <span>Paste</span>
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      Target aktif:{' '}
-                      <span className="text-pink-300 font-mono">
-                        {resolveLtxSpaceTargets(vidSpaceUrl).displayLabel}
-                      </span>{' '}
-                      — semua parameter video, keyframe, dan audio tetap dikirim sama.
-                    </p>
-                  </div>
+                  <HFSpaceUrlInput
+                    id="ltx-space-url"
+                    value={vidSpaceUrl}
+                    defaultUrl={DEFAULT_LTX_SPACE_URL}
+                    onChange={(val) => {
+                      setVidSpaceUrl(val);
+                      localStorage.setItem('ltx_video_space_url', val);
+                    }}
+                    helperSuffix="semua parameter video, keyframe, dan audio tetap dikirim sama."
+                    accent="pink"
+                    historyKey="ltx_video_space_url_history"
+                    displayLabelOverride={resolveLtxSpaceTargets(vidSpaceUrl).displayLabel}
+                  />
 
                   <div>
                     <label className="text-sm font-semibold text-slate-200 mb-2 block">Starting Reference Image (I2V)</label>

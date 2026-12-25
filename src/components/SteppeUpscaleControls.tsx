@@ -92,6 +92,7 @@ export const SteppeUpscaleControls: React.FC<SteppeUpscaleControlsProps> = ({
         onChange={onSpaceUrlChange}
         helperSuffix="semua parameter upscale, model, decoder, HFF, guidance, noise, dan seed tetap dikirim sama."
         accent="cyan"
+        historyKey="steppe_upscale_space_url_history"
       />
 
       {/* Input · RGB or RGBA */}
