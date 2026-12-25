@@ -71,6 +71,7 @@ import {
 } from './services/steppeUpscaleClientService';
 import { fetchUrlToBlob } from './services/huggingFaceService';
 import { useBlobMediaUrl, createVideoThumbnail, compressImageToThumbnail, dataUrlToBlob } from './utils/mediaBlobUrl';
+import { resizeImageForGemini } from './utils/resizeImageForGemini';
 import { DEFAULT_GEMINI_MODEL, GEMINI_MODEL_OPTIONS } from './constants/geminiModels';
 
 interface GenerationHistoryItem {
@@ -514,7 +515,8 @@ export default function App() {
       const keys = keyStr.split('\n').map(l => l.trim()).filter(Boolean);
       const lastWorkingIndex = localStorage.getItem('gemini_last_working_index') || 0;
       
-      const image = isVideo ? vidImage : (isEdit ? mainImage : null);
+      const rawImage = isVideo ? vidImage : (isEdit ? mainImage : null);
+      const image = rawImage ? await resizeImageForGemini(rawImage) : null;
       
       const activeGeminiModel = geminiModel.trim() || DEFAULT_GEMINI_MODEL;
 
