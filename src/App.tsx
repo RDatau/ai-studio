@@ -1201,7 +1201,7 @@ export default function App() {
               }`}
             >
               <Sparkles className="h-4 w-4" />
-              <span>Generate (T2I)</span>
+              <span>Generate</span>
             </button>
 
             <button
@@ -1213,7 +1213,7 @@ export default function App() {
               }`}
             >
               <Layers className="h-4 w-4" />
-              <span>Edit (I2I)</span>
+              <span>Edit</span>
             </button>
 
             <button
@@ -1225,7 +1225,7 @@ export default function App() {
               }`}
             >
               <Film className="h-4 w-4 text-pink-300" />
-              <span>Video (I2V)</span>
+              <span>Video</span>
             </button>
 
             <button
