@@ -104,10 +104,99 @@ function normalizeChoice(item: any): UniversalChoice {
   return { label: String(item), value: item };
 }
 
-function inferFieldKind(componentType: string, pythonType?: string): UniversalFieldKind {
+const API_MEDIA_EXCLUDE_RE =
+  /(?:width|height|size|count|format|ratio|aspect|prompt|scale|steps|seed|model|res|resolution|quality|type|mode|name|id|fps|duration|frames|length|intent|volume|rate|sr|tokens|cfg|guidance|strength|index|idx|num|max|min|top|pad|crop)/i;
+
+function inferApiComponentFieldKind(
+  pythonType?: string,
+  parameterName?: string,
+  jsonType?: any
+): UniversalFieldKind {
+  const py = (pythonType || '').toLowerCase();
+  const name = (parameterName || '').toLowerCase();
+
+  if (Array.isArray(jsonType?.enum) && jsonType.enum.length > 0) {
+    return 'dropdown';
+  }
+
+  // Check JSON Schema type (handles Gradio 6 @app.api where component is always "Api")
+  const schemaType = typeof jsonType?.type === 'string' ? jsonType.type.toLowerCase() : '';
+  const anyOfTypes: string[] = Array.isArray(jsonType?.anyOf)
+    ? jsonType.anyOf.map((t: any) => String(t?.type || '').toLowerCase())
+    : [];
+
+  if (schemaType === 'boolean' || py === 'bool' || py.includes('bool')) {
+    return 'checkbox';
+  }
+  if (
+    schemaType === 'integer' ||
+    schemaType === 'number' ||
+    /\b(?:int|float)\b/.test(py)
+  ) {
+    return 'number';
+  }
+  if (
+    schemaType === 'object' ||
+    schemaType === 'array' ||
+    anyOfTypes.includes('object') ||
+    anyOfTypes.includes('array') ||
+    /\b(?:dict|list|mapping|sequence|tuple)\b/.test(py)
+  ) {
+    return 'json';
+  }
+
+  // Infer media/file upload inputs from parameter name when python type is str/filepath
+  if (py.includes('filepath') || py.includes('file') || schemaType === 'string' || !schemaType) {
+    if (name && !API_MEDIA_EXCLUDE_RE.test(name)) {
+      if (
+        /(?:^|_)(?:image|img|photo|picture|pic|frame|mask|sketch|canvas)(?:_path|_filepath|_file|_url|_uri)?$/i.test(
+          name
+        ) ||
+        /(?:image|img|photo|picture|mask|sketch).*_(?:path|filepath|file)/i.test(name)
+      ) {
+        return 'image';
+      }
+      if (
+        /(?:^|_)(?:video|vid|clip)(?:_path|_filepath|_file|_url|_uri)?$/i.test(name) ||
+        /(?:video|vid).*_(?:path|filepath|file)/i.test(name)
+      ) {
+        return 'video';
+      }
+      if (
+        /(?:^|_)(?:audio|voice|sound|speech|music|wav|mp3)(?:_path|_filepath|_file|_url|_uri)?$/i.test(
+          name
+        ) ||
+        /(?:audio|voice|sound|speech).*_(?:path|filepath|file)/i.test(name)
+      ) {
+        return 'audio';
+      }
+      if (
+        /(?:^|_)(?:file|document|doc|pdf|zip|archive)(?:_path|_filepath)?$/i.test(name) ||
+        /^(?:upload|input)_path$/i.test(name)
+      ) {
+        return 'file';
+      }
+    }
+    if (py.includes('filepath') || py.includes('file')) {
+      return 'file';
+    }
+  }
+
+  return 'textbox';
+}
+
+function inferFieldKind(
+  componentType: string,
+  pythonType?: string,
+  parameterName?: string,
+  jsonType?: any
+): UniversalFieldKind {
   const comp = (componentType || '').toLowerCase();
   const py = (pythonType || '').toLowerCase();
 
+  if (comp === 'api') {
+    return inferApiComponentFieldKind(pythonType, parameterName, jsonType);
+  }
   if (comp === 'imageslider') return 'image';
   if (comp.includes('image')) return 'image';
   if (comp.includes('video')) return 'video';
@@ -195,7 +284,8 @@ function extractFileCandidate(obj: any): string | undefined {
   return undefined;
 }
 
-const GENERIC_GRADIO_NAME_RE = /^(?:parameter|param|value|arg|input|output|component|unnamed)_?\d+$/i;
+const GENERIC_GRADIO_NAME_RE =
+  /^(?:(?:parameter|param|value|arg|input|output|component|unnamed)_?\d+|\d+(?:st|nd|rd|th))$/i;
 
 function isGenericGradioName(val: unknown): boolean {
   if (typeof val !== 'string') return true;
@@ -901,7 +991,8 @@ export async function inspectUniversalSpace(
           const props = compConfig?.props || {};
           const componentType = String(param?.component || compConfig?.type || 'Textbox');
           const pythonType = param?.python_type?.type;
-          const kind = inferFieldKind(componentType, pythonType);
+          const paramName = String(param?.parameter_name || `arg_${idx}`);
+          const kind = inferFieldKind(componentType, pythonType, paramName, param?.type);
 
           const descRange = parseMinMaxFromDescription(param?.type?.description);
           const min = typeof props.minimum === 'number' ? props.minimum : descRange.min;
@@ -927,6 +1018,12 @@ export async function inspectUniversalSpace(
           const hasDefault = Boolean(param?.parameter_has_default) || props.value !== undefined;
           let defaultValue = param?.parameter_has_default ? param.parameter_default : props.value;
 
+          const isMediaKind =
+            kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'file';
+          if (isMediaKind && defaultValue === '') {
+            defaultValue = null;
+          }
+
           if (defaultValue === undefined) {
             if (kind === 'checkbox') defaultValue = false;
             else if (kind === 'checkboxgroup' || kind === 'gallery') defaultValue = [];
@@ -934,7 +1031,7 @@ export async function inspectUniversalSpace(
             else if (kind === 'number') defaultValue = 0;
             else if ((kind === 'radio' || kind === 'dropdown') && choices && choices.length > 0) {
               defaultValue = props.multiselect ? [] : choices[0].value;
-            } else if (kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'file') {
+            } else if (isMediaKind) {
               defaultValue = props.file_count === 'multiple' ? [] : null;
             } else {
               defaultValue = '';
@@ -944,13 +1041,37 @@ export async function inspectUniversalSpace(
           const accordionPath =
             typeof compId === 'number' ? accordionMap.get(compId) || [] : [];
 
-          const paramName = String(param?.parameter_name || `arg_${idx}`);
-          const infoText =
+          const isApiComponent = componentType.toLowerCase() === 'api';
+          let infoText =
             typeof props.info === 'string' && props.info.trim() ? props.info.trim() : undefined;
           const placeholderText =
             typeof props.placeholder === 'string' && props.placeholder.trim()
               ? props.placeholder.trim()
               : undefined;
+
+          if (!infoText && isApiComponent) {
+            const epDesc = typeof meta?.description === 'string' ? meta.description : '';
+            if (
+              paramName === 'data' &&
+              kind === 'json' &&
+              /wire-format shim|top-level ["']data["'] key/i.test(epDesc)
+            ) {
+              infoText = 'Parameter internal Gradio wire-format shim — biarkan kosong/null.';
+            } else if (isMediaKind && /^str$/i.test(String(pythonType || '').trim())) {
+              infoText = 'Upload file akan dikirim otomatis ke server Space sebagai path.';
+            }
+          }
+
+          const inferredLines =
+            typeof props.lines === 'number'
+              ? props.lines
+              : isApiComponent &&
+                  kind === 'textbox' &&
+                  /(?:prompt|svg|code|html|markdown|text|script|partial|body|content|caption|desc)/i.test(
+                    paramName
+                  )
+                ? 3
+                : undefined;
 
           const resolvedLabel = resolveBestParameterLabel({
             propsLabel: props.label,
@@ -980,10 +1101,10 @@ export async function inspectUniversalSpace(
             choices,
             multiselect: Boolean(props.multiselect),
             multipleFiles: props.file_count === 'multiple',
-            lines: typeof props.lines === 'number' ? props.lines : undefined,
+            lines: inferredLines,
             placeholder: placeholderText,
             accordionPath,
-            required: !hasDefault && (kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'file'),
+            required: !hasDefault && isMediaKind,
             pythonType,
             rawConfigId: typeof compId === 'number' ? compId : undefined,
           };
@@ -1183,6 +1304,69 @@ function serializeValueForGradio(param: UniversalParameterSchema, value: any): a
   return value;
 }
 
+function isApiStringPathParam(param: UniversalParameterSchema): boolean {
+  const isMedia =
+    param.kind === 'image' ||
+    param.kind === 'video' ||
+    param.kind === 'audio' ||
+    param.kind === 'file';
+  if (!isMedia) return false;
+  return (
+    param.componentType.toLowerCase() === 'api' &&
+    /^str$/i.test(String(param.pythonType || '').trim())
+  );
+}
+
+function isJsonDeltaStreamEndpoint(endpoint: UniversalEndpointSchema): boolean {
+  const hasApiParam = endpoint.parameters.some((p) => p.componentType.toLowerCase() === 'api');
+  if (!hasApiParam) return false;
+  const desc = endpoint.description || '';
+  return /["']add["']\s*:/.test(desc) && /\b(?:yield|stream|streaming)\b/i.test(desc);
+}
+
+async function uploadBlobForApiPath(
+  blob: Blob,
+  space: LoadedUniversalSpace,
+  client: Client,
+  token?: string
+): Promise<any> {
+  const headers: Record<string, string> = {};
+  if (token && token.trim()) {
+    headers.Authorization = `Bearer ${token.trim()}`;
+  }
+
+  // 1. Prefer Space's custom raw-body POST /upload route (used by Gradio 6 gr.Server studios like Unlimited-SVG)
+  try {
+    const resp = await fetch(`${space.rawSpaceHost}/upload`, {
+      method: 'POST',
+      headers,
+      body: blob,
+    });
+    if (resp.ok) {
+      const data = await resp.json().catch(() => null);
+      if (data && typeof data.path === 'string' && data.path.trim()) {
+        return data.path.trim();
+      }
+    }
+  } catch {
+    // Fall through to standard Gradio upload_files
+  }
+
+  // 2. Fallback to Gradio's built-in upload_files endpoint returning server file path string
+  try {
+    const uploadRes = await client.upload_files(space.rawSpaceHost, [blob]);
+    const firstPath = uploadRes?.files?.[0];
+    if (typeof firstPath === 'string' && firstPath.trim()) {
+      return firstPath.trim();
+    }
+  } catch {
+    // Fall through to handle_file
+  }
+
+  // 3. Final fallback: Gradio FileData object
+  return handle_file(blob);
+}
+
 export async function runUniversalEndpoint(params: {
   space: LoadedUniversalSpace;
   endpoint: UniversalEndpointSchema;
@@ -1193,12 +1377,7 @@ export async function runUniversalEndpoint(params: {
   const { space, endpoint, values, tokens, onStatus } = params;
   const tokenList = Array.isArray(tokens) && tokens.length > 0 ? tokens : [''];
   const startIndex = (space.usedTokenIndex || 0) % tokenList.length;
-
-  const payload: Record<string, any> = {};
-  for (const param of endpoint.parameters) {
-    const val = values[param.parameterName] !== undefined ? values[param.parameterName] : param.defaultValue;
-    payload[param.parameterName] = serializeValueForGradio(param, val);
-  }
+  const deltaStream = isJsonDeltaStreamEndpoint(endpoint);
 
   let lastError: any = null;
 
@@ -1215,10 +1394,77 @@ export async function runUniversalEndpoint(params: {
       }
 
       const client = await Client.connect(space.target.connectTarget, clientOptions);
+
+      const payload: Record<string, any> = {};
+      for (const param of endpoint.parameters) {
+        const val =
+          values[param.parameterName] !== undefined
+            ? values[param.parameterName]
+            : param.defaultValue;
+
+        if (isApiStringPathParam(param)) {
+          if (val instanceof Blob) {
+            onStatus?.(`Mengunggah ${param.label} ke ${space.target.displayLabel}...`);
+            payload[param.parameterName] = await uploadBlobForApiPath(val, space, client, token);
+          } else if (typeof val === 'string') {
+            payload[param.parameterName] = val;
+          } else {
+            payload[param.parameterName] = '';
+          }
+          continue;
+        }
+
+        payload[param.parameterName] = serializeValueForGradio(param, val);
+      }
+
       onStatus?.(`Menjalankan ${endpoint.apiName} pada ${space.target.displayLabel}...`);
 
-      const response = await client.predict(endpoint.apiName, payload);
-      const rawData = Array.isArray(response.data) ? response.data : [response.data];
+      let rawData: any[];
+      if (deltaStream) {
+        let accumulated = '';
+        let lastChunk: any = null;
+        let tokenCount = 0;
+
+        for await (const msg of client.submit(endpoint.apiName, payload) as AsyncIterable<any>) {
+          if (msg?.type === 'status' && msg?.stage === 'error') {
+            throw new Error(msg?.message || 'Space mengembalikan error saat streaming.');
+          }
+          if (msg?.type !== 'data' || !Array.isArray(msg.data)) continue;
+          const chunkRaw = msg.data[0];
+          lastChunk = chunkRaw;
+
+          let parsed: any = null;
+          if (typeof chunkRaw === 'string') {
+            try {
+              parsed = JSON.parse(chunkRaw);
+            } catch {
+              parsed = null;
+            }
+          } else if (chunkRaw && typeof chunkRaw === 'object') {
+            parsed = chunkRaw;
+          }
+
+          if (parsed && typeof parsed === 'object') {
+            if (typeof parsed.error === 'string' && parsed.error.trim()) {
+              throw new Error(parsed.error.trim());
+            }
+            if (typeof parsed.add === 'string') {
+              accumulated += parsed.add;
+            }
+            if (typeof parsed.tokens === 'number') {
+              tokenCount = parsed.tokens;
+              if (tokenCount % 50 === 0 || parsed.done) {
+                onStatus?.(`Menerima stream output (${tokenCount} token)...`);
+              }
+            }
+          }
+        }
+
+        rawData = [accumulated || lastChunk];
+      } else {
+        const response = await client.predict(endpoint.apiName, payload);
+        rawData = Array.isArray(response.data) ? response.data : [response.data];
+      }
 
       onStatus?.('Memproses hasil output dari Space...');
 
