@@ -21,6 +21,8 @@ import {
   Check,
   AlertCircle,
   Plus,
+  History,
+  X,
 } from 'lucide-react';
 import {
   inspectUniversalSpace,
@@ -36,10 +38,17 @@ import { useBlobMediaUrl } from '../utils/mediaBlobUrl';
 
 const STORAGE_URL_KEY = 'universal_space_last_url';
 const STORAGE_BOOKMARKS_KEY = 'universal_space_bookmarks';
+const STORAGE_HISTORY_KEY = 'universal_space_url_history';
+const MAX_HISTORY_URLS = 5;
 
 interface SavedBookmark {
   url: string;
   title: string;
+}
+
+interface UrlHistoryItem {
+  url: string;
+  title?: string;
 }
 
 interface UniversalSpaceTabProps {
@@ -487,6 +496,20 @@ export const UniversalSpaceTab: React.FC<UniversalSpaceTabProps> = ({
     } catch {}
     return [];
   });
+  const [urlHistory, setUrlHistory] = useState<UrlHistoryItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_HISTORY_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((item): item is UrlHistoryItem => item && typeof item.url === 'string' && item.url.trim().length > 0)
+            .slice(0, MAX_HISTORY_URLS);
+        }
+      }
+    } catch {}
+    return [];
+  });
 
   const [isInspecting, setIsInspecting] = useState(false);
   const [inspectStatus, setInspectStatus] = useState('');
@@ -529,6 +552,38 @@ export const UniversalSpaceTab: React.FC<UniversalSpaceTabProps> = ({
     setFormValues(next);
   };
 
+  const pushUrlHistory = (rawUrl: string, title?: string) => {
+    const cleaned = rawUrl.trim();
+    if (!cleaned) return;
+    setUrlHistory((prev) => {
+      const next: UrlHistoryItem[] = [
+        { url: cleaned, title: title?.trim() || undefined },
+        ...prev.filter((item) => item.url !== cleaned),
+      ].slice(0, MAX_HISTORY_URLS);
+      try {
+        localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const removeHistoryItem = (urlToRemove: string) => {
+    setUrlHistory((prev) => {
+      const next = prev.filter((item) => item.url !== urlToRemove);
+      try {
+        localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const clearUrlHistory = () => {
+    setUrlHistory([]);
+    try {
+      localStorage.removeItem(STORAGE_HISTORY_KEY);
+    } catch {}
+  };
+
   const handleLoadSpace = async (overrideUrl?: string) => {
     const targetUrl = (overrideUrl ?? spaceUrlInput).trim();
     if (!targetUrl) {
@@ -550,6 +605,7 @@ export const UniversalSpaceTab: React.FC<UniversalSpaceTabProps> = ({
       const tokens = getTokens();
       const loaded = await inspectUniversalSpace(targetUrl, tokens, (msg) => setInspectStatus(msg));
       setLoadedSpace(loaded);
+      pushUrlHistory(targetUrl, loaded.title || loaded.target.displayLabel);
       const firstEp = loaded.endpoints[0];
       setSelectedEndpointName(firstEp.apiName);
       initValuesForEndpoint(firstEp);
@@ -1049,6 +1105,57 @@ export const UniversalSpaceTab: React.FC<UniversalSpaceTabProps> = ({
               </button>
             )}
           </div>
+
+          {urlHistory.length > 0 && (
+            <div className="space-y-1.5 bg-slate-950/60 border border-slate-800/80 rounded-xl p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
+                  <History className="h-3.5 w-3.5 text-amber-400" />
+                  <span>History URL ({urlHistory.length}/{MAX_HISTORY_URLS})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={clearUrlHistory}
+                  className="text-[10px] text-slate-500 hover:text-red-300 transition"
+                  title="Hapus semua riwayat URL"
+                >
+                  Hapus
+                </button>
+              </div>
+              <div className="space-y-1">
+                {urlHistory.map((item) => (
+                  <div
+                    key={item.url}
+                    className="flex items-center gap-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 px-2 py-1.5 transition group"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSpace(item.url)}
+                      disabled={isInspecting}
+                      className="flex-1 min-w-0 text-left disabled:opacity-50"
+                      title={item.url}
+                    >
+                      <div className="text-[11px] font-medium text-slate-200 group-hover:text-amber-300 truncate transition">
+                        {item.title || item.url.replace(/^https?:\/\/huggingface\.co\/spaces\//i, '')}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-500 truncate">
+                        {item.url}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeHistoryItem(item.url)}
+                      className="p-1 rounded-md text-slate-500 hover:text-red-300 hover:bg-slate-700/60 transition shrink-0"
+                      title="Hapus URL ini dari history"
+                      aria-label={`Hapus ${item.url} dari history`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             <input
