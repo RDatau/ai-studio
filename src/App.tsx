@@ -1285,7 +1285,7 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start pb-24 md:pb-6">
-        {activeTab === 'universal' ? (
+        <div className={activeTab === 'universal' ? 'contents' : 'hidden'}>
           <UniversalSpaceTab
             getTokens={getTokensArray}
             onSendToEdit={(dataUrl) => {
@@ -1319,7 +1319,8 @@ export default function App() {
               setHistory((prev) => [historyItem, ...prev]);
             }}
           />
-        ) : activeTab === 'gallery' ? (
+        </div>
+        {activeTab === 'universal' ? null : activeTab === 'gallery' ? (
           <div className="lg:col-span-12 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div>
