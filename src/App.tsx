@@ -25,7 +25,9 @@ import {
   Film,
   Video,
   Link2,
-  RotateCcw
+  RotateCcw,
+  ZoomIn,
+  Compass
 } from 'lucide-react';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ImageViewerModal } from './components/ImageViewerModal';
@@ -43,6 +45,9 @@ import {
   LtxAudioSettingsState,
 } from './components/LtxAudioControls';
 import { HFSpaceUrlInput } from './components/HFSpaceUrlInput';
+import { SteppeUpscaleControls } from './components/SteppeUpscaleControls';
+import { ImageCompareSlider } from './components/ImageCompareSlider';
+import { UniversalSpaceTab } from './components/UniversalSpaceTab';
 import {
   generateQwenImageClientSide as generateQwenImageT2I,
   DEFAULT_QWEN_GEN_SPACE_URL,
@@ -58,13 +63,19 @@ import {
   DEFAULT_LTX_SPACE_URL,
   resolveLtxSpaceTargets,
 } from './services/ltxClientService';
+import {
+  upscaleImageClientSide,
+  DEFAULT_STEPPE_SPACE_URL,
+  DEFAULT_STEPPE_SETTINGS,
+  SteppeUpscaleSettings,
+} from './services/steppeUpscaleClientService';
 import { fetchUrlToBlob } from './services/huggingFaceService';
 import { useBlobMediaUrl, createVideoThumbnail, compressImageToThumbnail, dataUrlToBlob } from './utils/mediaBlobUrl';
 import { DEFAULT_GEMINI_MODEL, GEMINI_MODEL_OPTIONS } from './constants/geminiModels';
 
 interface GenerationHistoryItem {
   id: string;
-  type: 'generate' | 'edit' | 'video';
+  type: 'generate' | 'edit' | 'video' | 'upscale';
   imageUrl?: string;
   videoUrl?: string;
   videoBlob?: Blob;
@@ -121,7 +132,7 @@ const convertToPngBase64 = async (imageUrl: string): Promise<string> => {
 
 export default function App() {
   // Navigation & Modal state
-  const [activeTab, setActiveTab] = useState<'generate' | 'edit' | 'video' | 'gallery'>('generate');
+  const [activeTab, setActiveTab] = useState<'generate' | 'edit' | 'video' | 'upscale' | 'universal' | 'gallery'>('generate');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [fullScreenMedia, setFullScreenMedia] = useState<{ url?: string; blob?: Blob; type: 'image' | 'video' } | null>(null);
   const [editSpace, setEditSpace] = useState('rdata92/qwen-image-21-uncensored');
@@ -311,6 +322,25 @@ export default function App() {
   } | null>(null);
   const [isRetryingVideoSave, setIsRetryingVideoSave] = useState(false);
 
+  // Upscale Inputs (Steppe 2.0)
+  const [upscaleSpaceUrl, setUpscaleSpaceUrl] = useState<string>(() => {
+    return localStorage.getItem('steppe_upscale_space_url') || DEFAULT_STEPPE_SPACE_URL;
+  });
+  const [upscaleInput, setUpscaleInput] = useState<File | string | null>(null);
+  const [upscaleSettings, setUpscaleSettings] = useState<SteppeUpscaleSettings>(DEFAULT_STEPPE_SETTINGS);
+  const [currentUpscaleResult, setCurrentUpscaleResult] = useState<{
+    baselinePreviewUrl?: string;
+    baselinePreviewBlob?: Blob;
+    resultPreviewUrl?: string;
+    resultPreviewBlob?: Blob;
+    fullResUrl: string;
+    fullResBlob?: Blob;
+    savedDataUrl?: string;
+    seed: number;
+    status: string;
+    usedTokenMasked: string;
+  } | null>(null);
+
   // Output & Loading state
   const [isLoading, setIsLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState('');
@@ -323,6 +353,25 @@ export default function App() {
   const resolvedCurrentVideoUrl = useBlobMediaUrl(
     currentVideoResult?.videoBlob || currentVideoResult?.videoUrl,
     activeTab === 'video' && Boolean(currentVideoResult)
+  );
+
+  const resolvedUpscaleInputUrl = useBlobMediaUrl(
+    upscaleInput,
+    activeTab === 'upscale' && Boolean(upscaleInput)
+  );
+
+  const resolvedUpscaleBaselineUrl = useBlobMediaUrl(
+    currentUpscaleResult?.baselinePreviewBlob || currentUpscaleResult?.baselinePreviewUrl,
+    activeTab === 'upscale' && Boolean(currentUpscaleResult)
+  );
+
+  const resolvedUpscaleResultUrl = useBlobMediaUrl(
+    currentUpscaleResult?.resultPreviewBlob ||
+      currentUpscaleResult?.resultPreviewUrl ||
+      currentUpscaleResult?.fullResBlob ||
+      currentUpscaleResult?.savedDataUrl ||
+      currentUpscaleResult?.fullResUrl,
+    activeTab === 'upscale' && Boolean(currentUpscaleResult)
   );
 
   const handleVideoThumbnailGenerated = useCallback(async (id: string, thumbnailUrl: string) => {
@@ -863,6 +912,100 @@ export default function App() {
     }
   };
 
+  // Upscale Image using Steppe 2.0 client service with token rotation
+  const handleUpscale = async () => {
+    if (!upscaleInput) {
+      alert('Silakan unggah gambar yang ingin di-upscale terlebih dahulu.');
+      return;
+    }
+
+    setIsLoading(true);
+    setLoadingMessage('Preparing image & connecting to Steppe 2.0 Space...');
+
+    try {
+      const tokens = getTokensArray();
+      const lastWorkingIndex = Number(localStorage.getItem('steppe_upscale_last_working_index') || 0);
+
+      const result = await upscaleImageClientSide({
+        image: upscaleInput,
+        settings: upscaleSettings,
+        spaceUrl: upscaleSpaceUrl.trim() || DEFAULT_STEPPE_SPACE_URL,
+        tokens,
+        lastWorkingIndex,
+        onStatusUpdate: (status) => setLoadingMessage(status),
+      });
+
+      if (result.usedIndex !== undefined) {
+        localStorage.setItem('steppe_upscale_last_working_index', result.usedIndex.toString());
+      }
+
+      const usedTokenMasked =
+        result.usedIndex !== undefined ? `Token #${Number(result.usedIndex) + 1}` : 'Anonymous';
+
+      let savedDataUrl: string | undefined;
+      if (result.fullResBlob) {
+        try {
+          savedDataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(result.fullResBlob!);
+          });
+        } catch (err) {
+          console.warn('Failed to convert upscaled PNG Blob to Data URL:', err);
+        }
+      }
+
+      setCurrentUpscaleResult({
+        baselinePreviewUrl: result.baselinePreviewUrl,
+        baselinePreviewBlob: result.baselinePreviewBlob,
+        resultPreviewUrl: result.resultPreviewUrl,
+        resultPreviewBlob: result.resultPreviewBlob,
+        fullResUrl: result.fullResUrl,
+        fullResBlob: result.fullResBlob,
+        savedDataUrl,
+        seed: result.seed,
+        status: result.status,
+        usedTokenMasked,
+      });
+
+      if (savedDataUrl) {
+        const historyItem: GenerationHistoryItem = {
+          id: Math.random().toString(36).substring(2, 9),
+          type: 'upscale',
+          imageUrl: savedDataUrl,
+          prompt: `Steppe 2.0 Upscale · ${upscaleSettings.scale} · ${upscaleSettings.model} · Decoder ${upscaleSettings.decoder}`,
+          seed: result.seed,
+          size: `${upscaleSettings.scale} (HFF ${upscaleSettings.hff.toFixed(2)}${upscaleSettings.scale !== '2x' ? ` / ${upscaleSettings.secondHff.toFixed(2)}` : ''})`,
+          timestamp: new Date().toISOString(),
+          usedTokenMasked,
+        };
+
+        const { addHistoryItem } = await import('./utils/db');
+        await addHistoryItem(historyItem);
+        setHistory((prev) => [historyItem, ...prev]);
+      }
+    } catch (err: any) {
+      alert(`Error: ${err.message || 'Failed to upscale image'}`);
+    } finally {
+      setIsLoading(false);
+      setLoadingMessage('');
+    }
+  };
+
+  const renderMarkdownBold = (text: string) => {
+    const parts = text.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((part, idx) =>
+      part.startsWith('**') && part.endsWith('**') ? (
+        <strong key={idx} className="text-cyan-200 font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    );
+  };
+
   // Handle file uploads
   const handleMainImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1065,6 +1208,30 @@ export default function App() {
             </button>
 
             <button
+              onClick={() => setActiveTab('upscale')}
+              className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
+                activeTab === 'upscale'
+                  ? 'bg-cyan-600 border-cyan-500 text-white shadow-lg shadow-cyan-600/30'
+                  : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <ZoomIn className="h-4 w-4 text-cyan-300" />
+              <span>Upscale</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('universal')}
+              className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
+                activeTab === 'universal'
+                  ? 'bg-amber-600 border-amber-500 text-white shadow-lg shadow-amber-600/30'
+                  : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              <Compass className="h-4 w-4 text-amber-300" />
+              <span>Space</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab('gallery')}
               className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
                 activeTab === 'gallery'
@@ -1097,7 +1264,41 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start pb-24 md:pb-6">
-        {activeTab === 'gallery' ? (
+        {activeTab === 'universal' ? (
+          <UniversalSpaceTab
+            getTokens={getTokensArray}
+            onSendToEdit={(dataUrl) => {
+              setMainImage(dataUrl);
+              setActiveTab('edit');
+            }}
+            onSendToVideo={(dataUrl) => {
+              setVidImage(dataUrl);
+              setActiveTab('video');
+            }}
+            onSendToUpscale={(dataUrl) => {
+              setUpscaleInput(dataUrl);
+              setActiveTab('upscale');
+            }}
+            onOpenFullscreen={(media) => setFullScreenMedia(media)}
+            onDownloadMedia={downloadMedia}
+            onSaveToGallery={async (entry) => {
+              const historyItem: GenerationHistoryItem = {
+                id: Math.random().toString(36).substring(2, 9),
+                type: entry.type,
+                imageUrl: entry.imageUrl,
+                videoBlob: entry.videoBlob,
+                videoUrl: entry.videoUrl,
+                prompt: entry.prompt,
+                seed: entry.seed,
+                timestamp: new Date().toISOString(),
+                usedTokenMasked: entry.usedTokenMasked,
+              };
+              const { addHistoryItem } = await import('./utils/db');
+              await addHistoryItem(historyItem);
+              setHistory((prev) => [historyItem, ...prev]);
+            }}
+          />
+        ) : activeTab === 'gallery' ? (
           <div className="lg:col-span-12 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div>
@@ -1299,6 +1500,18 @@ export default function App() {
                             <Film className="h-3.5 w-3.5" />
                           </button>
                           <button
+                            onClick={() => {
+                              if (item.imageUrl) {
+                                setUpscaleInput(item.imageUrl);
+                                setActiveTab('upscale');
+                              }
+                            }}
+                            className="p-2 bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-400 rounded-lg transition"
+                            title="Upscale"
+                          >
+                            <ZoomIn className="h-3.5 w-3.5" />
+                          </button>
+                          <button
                             onClick={() => setFullScreenMedia({
                               url: item.type === 'video' ? item.videoUrl : item.imageUrl,
                               blob: item.videoBlob,
@@ -1310,7 +1523,15 @@ export default function App() {
                           </button>
                         </div>
                       </div>
-                      <span className="absolute top-3 left-3 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-slate-950/70 backdrop-blur text-purple-300 rounded border border-purple-500/30">
+                      <span
+                        className={`absolute top-3 left-3 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-slate-950/70 backdrop-blur rounded border ${
+                          item.type === 'upscale'
+                            ? 'text-cyan-300 border-cyan-500/30'
+                            : item.type === 'video'
+                              ? 'text-pink-300 border-pink-500/30'
+                              : 'text-purple-300 border-purple-500/30'
+                        }`}
+                      >
                         {item.type}
                       </span>
                     </div>
@@ -1947,6 +2168,24 @@ export default function App() {
                   </button>
                 </div>
               )}
+
+              {activeTab === 'upscale' && (
+                /* Upscale Form (Steppe 2.0) */
+                <SteppeUpscaleControls
+                  spaceUrl={upscaleSpaceUrl}
+                  onSpaceUrlChange={(val) => {
+                    setUpscaleSpaceUrl(val);
+                    localStorage.setItem('steppe_upscale_space_url', val);
+                  }}
+                  imageSrc={resolvedUpscaleInputUrl || null}
+                  onImageFileSelect={(file) => setUpscaleInput(file)}
+                  onImageClear={() => setUpscaleInput(null)}
+                  settings={upscaleSettings}
+                  onSettingsChange={setUpscaleSettings}
+                  onUpscale={handleUpscale}
+                  isLoading={isLoading}
+                />
+              )}
             </div>
 
             {/* Right Preview Column */}
@@ -1961,7 +2200,11 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       <h3 className="text-lg font-semibold text-slate-200">
-                        {activeTab === 'video' ? 'Generating LTX 2.3 Video' : 'Generating Masterpiece'}
+                        {activeTab === 'video'
+                          ? 'Generating LTX 2.3 Video'
+                          : activeTab === 'upscale'
+                            ? 'Upscaling with Steppe 2.0'
+                            : 'Generating Masterpiece'}
                       </h3>
                       <p className="text-xs text-slate-400 max-w-xs mx-auto">{loadingMessage}</p>
                     </div>
@@ -2025,7 +2268,102 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                ) : activeTab !== 'video' && currentResult ? (
+                ) : activeTab === 'upscale' && currentUpscaleResult ? (
+                  <div className="w-full space-y-4">
+                    {resolvedUpscaleBaselineUrl && resolvedUpscaleResultUrl ? (
+                      <ImageCompareSlider
+                        beforeSrc={resolvedUpscaleBaselineUrl}
+                        afterSrc={resolvedUpscaleResultUrl}
+                        beforeLabel="Bicubic"
+                        afterLabel="Steppe"
+                      />
+                    ) : (
+                      <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl">
+                        <img
+                          src={resolvedUpscaleResultUrl || currentUpscaleResult.savedDataUrl || currentUpscaleResult.fullResUrl}
+                          alt="Upscaled result"
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    )}
+
+                    {currentUpscaleResult.status && (
+                      <div className="bg-slate-950/90 border border-cyan-500/30 rounded-xl px-4 py-2.5 text-xs text-slate-300">
+                        {renderMarkdownBold(currentUpscaleResult.status)}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800/80 text-xs">
+                      <div className="space-y-1">
+                        <div className="text-slate-400">
+                          Used Seed:{' '}
+                          <span className="text-cyan-300 font-mono font-semibold">{currentUpscaleResult.seed}</span>
+                        </div>
+                        <div className="text-slate-400">
+                          HF Token Used:{' '}
+                          <span className="text-slate-200 font-mono">{currentUpscaleResult.usedTokenMasked}</span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          onClick={async () => {
+                            const src = currentUpscaleResult.savedDataUrl || currentUpscaleResult.fullResUrl;
+                            if (src) {
+                              setMainImage(src);
+                              setActiveTab('edit');
+                            }
+                          }}
+                          className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 rounded-lg transition flex items-center space-x-1.5"
+                          title="Send to Edit"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            const src = currentUpscaleResult.savedDataUrl || currentUpscaleResult.fullResUrl;
+                            if (src) {
+                              setVidImage(src);
+                              setActiveTab('video');
+                            }
+                          }}
+                          className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-pink-300 border border-slate-700 rounded-lg transition flex items-center space-x-1.5"
+                          title="Send to Video"
+                        >
+                          <Film className="h-3.5 w-3.5" />
+                          <span>Video</span>
+                        </button>
+                        <button
+                          onClick={() =>
+                            setFullScreenMedia({
+                              url: currentUpscaleResult.savedDataUrl || currentUpscaleResult.fullResUrl,
+                              blob: currentUpscaleResult.fullResBlob,
+                              type: 'image',
+                            })
+                          }
+                          className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition"
+                          title="Fullscreen View"
+                        >
+                          <Maximize2 className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() =>
+                            downloadMedia(
+                              currentUpscaleResult.savedDataUrl || currentUpscaleResult.fullResUrl,
+                              'image',
+                              undefined,
+                              currentUpscaleResult.fullResBlob
+                            )
+                          }
+                          className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-semibold rounded-lg transition flex items-center space-x-1.5 shadow active:scale-95"
+                        >
+                          <Download className="h-4 w-4" />
+                          <span>Full-Res PNG</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : activeTab !== 'video' && activeTab !== 'upscale' && currentResult ? (
                   <div className="w-full space-y-4">
                     <div className="relative aspect-square sm:aspect-[4/3] rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 group shadow-2xl">
                       <img
@@ -2053,6 +2391,16 @@ export default function App() {
                           title="Generate Video"
                         >
                           <Film className="h-5 w-5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setUpscaleInput(currentResult.imageUrl);
+                            setActiveTab('upscale');
+                          }}
+                          className="p-3 bg-slate-900/80 hover:bg-slate-900 text-cyan-400 rounded-xl backdrop-blur transition shadow-lg transform hover:scale-105"
+                          title="Upscale"
+                        >
+                          <ZoomIn className="h-5 w-5" />
                         </button>
                         <button
                           onClick={() => setFullScreenMedia({ url: currentResult.imageUrl, type: 'image' })}
@@ -2088,15 +2436,27 @@ export default function App() {
                 ) : (
                   <div className="text-center py-24 space-y-3">
                     <div className="h-16 w-16 rounded-2xl bg-slate-800/50 border border-slate-700/50 flex items-center justify-center mx-auto text-slate-500">
-                      {activeTab === 'video' ? <Film className="h-8 w-8 text-pink-400" /> : <ImageIcon className="h-8 w-8" />}
+                      {activeTab === 'video' ? (
+                        <Film className="h-8 w-8 text-pink-400" />
+                      ) : activeTab === 'upscale' ? (
+                        <ZoomIn className="h-8 w-8 text-cyan-400" />
+                      ) : (
+                        <ImageIcon className="h-8 w-8" />
+                      )}
                     </div>
                     <h3 className="text-lg font-medium text-slate-300">
-                      {activeTab === 'video' ? 'Your generated video will appear here' : 'Your artwork will appear here'}
+                      {activeTab === 'video'
+                        ? 'Your generated video will appear here'
+                        : activeTab === 'upscale'
+                          ? 'Bicubic ↔ Steppe comparison preview will appear here'
+                          : 'Your artwork will appear here'}
                     </h3>
                     <p className="text-xs text-slate-500 max-w-sm mx-auto">
                       {activeTab === 'video'
                         ? 'Upload a reference image, write a motion prompt, and click Generate Video (LTX 2.3).'
-                        : 'Configure your prompt on the left, choose your settings, and click Generate.'}
+                        : activeTab === 'upscale'
+                          ? 'Upload an RGB or transparent RGBA image, choose 2x or 4x and a Steppe-AyVAE-2D model, then click Upscale.'
+                          : 'Configure your prompt on the left, choose your settings, and click Generate.'}
                     </p>
                   </div>
                 )}
@@ -2320,12 +2680,30 @@ export default function App() {
         </button>
         <button
           onClick={() => setActiveTab('video')}
-          className={`flex flex-col items-center space-y-1 py-1 px-3 rounded-xl transition ${
+          className={`flex flex-col items-center space-y-1 py-1 px-2.5 rounded-xl transition ${
             activeTab === 'video' ? 'text-pink-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <Film className="h-5 w-5" />
           <span className="text-[10px]">Video</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('upscale')}
+          className={`flex flex-col items-center space-y-1 py-1 px-2 rounded-xl transition ${
+            activeTab === 'upscale' ? 'text-cyan-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <ZoomIn className="h-5 w-5" />
+          <span className="text-[10px]">Upscale</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('universal')}
+          className={`flex flex-col items-center space-y-1 py-1 px-2 rounded-xl transition ${
+            activeTab === 'universal' ? 'text-amber-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Compass className="h-5 w-5" />
+          <span className="text-[10px]">Space</span>
         </button>
         <button
           onClick={() => setActiveTab('gallery')}

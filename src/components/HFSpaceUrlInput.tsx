@@ -8,7 +8,7 @@ interface HFSpaceUrlInputProps {
   defaultUrl: string;
   onChange: (value: string) => void;
   helperSuffix: string;
-  accent?: 'purple' | 'pink';
+  accent?: 'purple' | 'pink' | 'cyan';
 }
 
 export const HFSpaceUrlInput: React.FC<HFSpaceUrlInputProps> = ({
@@ -19,11 +19,14 @@ export const HFSpaceUrlInput: React.FC<HFSpaceUrlInputProps> = ({
   helperSuffix,
   accent = 'purple',
 }) => {
-  const isPink = accent === 'pink';
-  const iconColor = isPink ? 'text-pink-400' : 'text-purple-400';
-  const hoverText = isPink ? 'hover:text-pink-300' : 'hover:text-purple-300';
-  const focusBorder = isPink ? 'focus:border-pink-500' : 'focus:border-purple-500';
-  const activeLabelColor = isPink ? 'text-pink-300' : 'text-purple-300';
+  const iconColor =
+    accent === 'pink' ? 'text-pink-400' : accent === 'cyan' ? 'text-cyan-400' : 'text-purple-400';
+  const hoverText =
+    accent === 'pink' ? 'hover:text-pink-300' : accent === 'cyan' ? 'hover:text-cyan-300' : 'hover:text-purple-300';
+  const focusBorder =
+    accent === 'pink' ? 'focus:border-pink-500' : accent === 'cyan' ? 'focus:border-cyan-500' : 'focus:border-purple-500';
+  const activeLabelColor =
+    accent === 'pink' ? 'text-pink-300' : accent === 'cyan' ? 'text-cyan-300' : 'text-purple-300';
 
   const handlePaste = async () => {
     try {
