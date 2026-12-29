@@ -1301,7 +1301,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex font-sans selection:bg-purple-500 selection:text-white">
+    <div className="h-dvh overflow-hidden bg-slate-950 text-slate-100 flex font-sans selection:bg-purple-500 selection:text-white">
       {/* Info Modal */}
       {infoModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1354,7 +1354,7 @@ export default function App() {
 
       {/* Desktop Left Sidebar Navigation */}
       <aside
-        className={`hidden md:flex flex-col sticky top-0 h-screen shrink-0 bg-slate-900/95 border-r border-slate-800 transition-all duration-200 z-40 ${
+        className={`hidden md:flex flex-col h-full shrink-0 bg-slate-900/95 border-r border-slate-800 transition-all duration-200 z-40 ${
           sidebarCollapsed ? 'w-[72px]' : 'w-60'
         }`}
       >
@@ -1471,9 +1471,9 @@ export default function App() {
       </aside>
 
       {/* Right Content Column */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col overflow-hidden">
         {/* Top Header */}
-        <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30 px-4 sm:px-6 h-[68px] flex items-center justify-between shrink-0">
+        <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur relative z-30 px-4 sm:px-6 h-[68px] flex items-center justify-between shrink-0">
           {/* Mobile Brand */}
           <div className="flex md:hidden items-center space-x-2.5">
             <img
@@ -1515,8 +1515,20 @@ export default function App() {
           </div>
         </header>
 
+      {/* Scrollable Page Content Area (scrollbar starts below Header; on Gallery, below the sub-header) */}
+      <div
+        className={`flex-1 min-h-0 flex flex-col ${
+          activeTab === 'gallery' ? 'overflow-hidden' : 'overflow-y-auto overscroll-y-contain'
+        }`}
+      >
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start pb-24 md:pb-6">
+      <main
+        className={
+          activeTab === 'gallery'
+            ? 'flex-1 min-h-0 flex flex-col overflow-hidden w-full'
+            : 'max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start pb-24 md:pb-6'
+        }
+      >
         <div className={activeTab === 'universal' ? 'contents' : 'hidden'}>
           <UniversalSpaceTab
             getTokens={getTokensArray}
@@ -1553,13 +1565,14 @@ export default function App() {
           />
         </div>
         {activeTab === 'universal' ? null : activeTab === 'gallery' ? (
-          <div className="lg:col-span-12 space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-              <div>
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden w-full">
+            <div className="shrink-0 z-20 bg-slate-950/95 backdrop-blur-md border-b border-slate-800">
+              <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
                 <h2 className="text-2xl font-bold">Creation Gallery</h2>
                 <p className="text-sm text-slate-400">View, download, or reuse past images and videos.</p>
               </div>
-              <div className="flex items-center space-x-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <button
                   onClick={() => setActiveTab('generate')}
                   className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-medium transition"
@@ -1644,8 +1657,11 @@ export default function App() {
                   </>
                 )}
               </div>
+              </div>
             </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
+              <div className="max-w-7xl w-full mx-auto p-4 sm:p-6 pb-24 md:pb-6">
             {history.length === 0 ? (
               <div className="text-center py-20 bg-slate-900/40 border border-slate-800 rounded-2xl">
                 <ImageIcon className="h-12 w-12 text-slate-600 mx-auto mb-3" />
@@ -1661,128 +1677,169 @@ export default function App() {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6">
-                {history.map((item, index) => (
-                  <div key={item.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden group hover:border-purple-500/50 transition shadow-xl flex flex-col">
+                {history.map((item, index) => {
+                  const isSelected = selectedIds.includes(item.id);
+                  const toggleSelect = () => {
+                    setSelectedIds(prev =>
+                      prev.includes(item.id)
+                        ? prev.filter(id => id !== item.id)
+                        : [...prev, item.id]
+                    );
+                  };
+
+                  return (
+                  <div
+                    key={item.id}
+                    onClick={isSelectMode ? toggleSelect : undefined}
+                    onKeyDown={isSelectMode ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleSelect();
+                      }
+                    } : undefined}
+                    role={isSelectMode ? 'button' : undefined}
+                    tabIndex={isSelectMode ? 0 : undefined}
+                    aria-pressed={isSelectMode ? isSelected : undefined}
+                    className={`bg-slate-900 border rounded-2xl overflow-hidden group transition shadow-xl flex flex-col ${
+                      isSelectMode
+                        ? isSelected
+                          ? 'border-purple-500 ring-2 ring-purple-500/40 cursor-pointer select-none'
+                          : 'border-slate-800 hover:border-purple-400/60 cursor-pointer select-none'
+                        : 'border-slate-800 hover:border-purple-500/50'
+                    }`}
+                  >
                     <div className="relative aspect-square overflow-hidden bg-slate-950">
-                      {item.type === 'video' ? (
-                        <GalleryVideoPreview
-                          id={item.id}
-                          videoBlob={item.videoBlob}
-                          videoUrl={item.videoUrl}
-                          thumbnailUrl={item.thumbnailUrl}
-                          prompt={item.prompt}
-                          onThumbnailGenerated={handleVideoThumbnailGenerated}
-                          onVideoBlobRecovered={handleVideoBlobRecovered}
-                        />
-                      ) : (
-                        <img src={item.imageUrl} alt={item.prompt} className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
-                      )}
-                      {isSelectMode && (
-                        <div className="absolute top-2 left-2 z-50">
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.includes(item.id)}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedIds(prev => [...prev, item.id]);
-                              } else {
-                                setSelectedIds(prev => prev.filter(id => id !== item.id));
-                              }
-                            }}
-                            className="h-4 w-4 rounded bg-slate-950 border-slate-700 text-purple-600 focus:ring-purple-500 cursor-pointer shadow"
+                      <div className={`w-full h-full ${isSelectMode ? 'pointer-events-none' : ''}`}>
+                        {item.type === 'video' ? (
+                          <GalleryVideoPreview
+                            id={item.id}
+                            videoBlob={item.videoBlob}
+                            videoUrl={item.videoUrl}
+                            thumbnailUrl={item.thumbnailUrl}
+                            prompt={item.prompt}
+                            onThumbnailGenerated={handleVideoThumbnailGenerated}
+                            onVideoBlobRecovered={handleVideoBlobRecovered}
                           />
-                        </div>
+                        ) : (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.prompt}
+                            className={`w-full h-full object-cover transition duration-300 ${!isSelectMode ? 'group-hover:scale-105' : ''}`}
+                          />
+                        )}
+                      </div>
+                      {isSelectMode && (
+                        <>
+                          {isSelected && (
+                            <div className="absolute inset-0 bg-purple-600/20 pointer-events-none transition z-10" />
+                          )}
+                          <div
+                            className={`absolute top-2.5 left-2.5 z-10 h-6 w-6 rounded-lg border-2 flex items-center justify-center transition shadow-md ${
+                              isSelected
+                                ? 'bg-purple-600 border-purple-400 text-white'
+                                : 'bg-slate-950/75 border-slate-300/80 text-transparent backdrop-blur-sm group-hover:border-purple-300'
+                            }`}
+                          >
+                            <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          </div>
+                        </>
                       )}
-                      <div className="absolute top-2 right-2 flex flex-col gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition z-50">
-                        <button
-                          onClick={() => setInfoModal(item)}
-                          className="p-2 bg-slate-950/80 hover:bg-slate-950 text-blue-400 rounded-lg backdrop-blur shadow"
-                          title="Info"
-                        >
-                          <AlertCircle className="h-4 w-4" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            setConfirmModal({
-                              isOpen: true,
-                              title: 'Delete Item',
-                              message: 'Are you sure you want to delete this item? This action cannot be undone.',
-                              onConfirm: async () => {
-                                const { deleteHistoryItem } = await import('./utils/db');
-                                await deleteHistoryItem(item.id);
-                                setHistory(prev => prev.filter(h => h.id !== item.id));
-                              }
-                            });
-                          }}
-                          className="p-2 bg-slate-950/80 hover:bg-red-950 text-red-400 rounded-lg backdrop-blur shadow"
-                          title="Hapus"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent opacity-100 sm:opacity-0 group-hover:opacity-100 transition flex items-end p-4 z-40 pointer-events-none">
-                        <div className="flex space-x-2 w-full pointer-events-auto">
-                          <button
-                            onClick={() => downloadMedia(item.type === 'video' ? item.videoUrl : item.imageUrl, item.type === 'video' ? 'video' : 'image', index, item.videoBlob)}
-                            className="flex-1 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center justify-center space-x-1 transition shadow"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            <span>Download</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (item.imageUrl) {
-                                setMainImage(item.imageUrl);
-                                setActiveTab('edit');
-                              }
-                            }}
-                            className="p-2 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-400 rounded-lg transition"
-                            title="Edit"
-                          >
-                            <Layers className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (item.imageUrl) {
-                                setVidImage(item.imageUrl);
-                                setActiveTab('video');
-                              }
-                            }}
-                            className="p-2 bg-pink-600/20 hover:bg-pink-600/40 text-pink-400 rounded-lg transition"
-                            title="Generate Video"
-                          >
-                            <Film className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (item.imageUrl) {
-                                setUpscaleInput(item.imageUrl);
-                                setActiveTab('upscale');
-                              }
-                            }}
-                            className="p-2 bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-400 rounded-lg transition"
-                            title="Upscale"
-                          >
-                            <ZoomIn className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setGalleryViewerIndex(index);
-                              setFullScreenMedia({
-                                url: item.type === 'video' ? item.videoUrl : item.imageUrl,
-                                blob: item.videoBlob,
-                                type: item.type === 'video' ? 'video' : 'image',
-                                label: item.type,
-                              });
-                            }}
-                            className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg transition"
-                          >
-                            <Maximize2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
+                      {!isSelectMode && (
+                        <>
+                          <div className="absolute top-2 right-2 flex flex-col gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition z-[11]">
+                            <button
+                              onClick={() => setInfoModal(item)}
+                              className="p-2 bg-slate-950/80 hover:bg-slate-950 text-blue-400 rounded-lg backdrop-blur shadow"
+                              title="Info"
+                            >
+                              <AlertCircle className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={() => {
+                                setConfirmModal({
+                                  isOpen: true,
+                                  title: 'Delete Item',
+                                  message: 'Are you sure you want to delete this item? This action cannot be undone.',
+                                  onConfirm: async () => {
+                                    const { deleteHistoryItem } = await import('./utils/db');
+                                    await deleteHistoryItem(item.id);
+                                    setHistory(prev => prev.filter(h => h.id !== item.id));
+                                  }
+                                });
+                              }}
+                              className="p-2 bg-slate-950/80 hover:bg-red-950 text-red-400 rounded-lg backdrop-blur shadow"
+                              title="Hapus"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent opacity-100 sm:opacity-0 group-hover:opacity-100 transition flex items-end p-4 z-10 pointer-events-none">
+                            <div className="flex space-x-2 w-full pointer-events-auto">
+                              <button
+                                onClick={() => downloadMedia(item.type === 'video' ? item.videoUrl : item.imageUrl, item.type === 'video' ? 'video' : 'image', index, item.videoBlob)}
+                                className="flex-1 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center justify-center space-x-1 transition shadow"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                <span>Download</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (item.imageUrl) {
+                                    setMainImage(item.imageUrl);
+                                    setActiveTab('edit');
+                                  }
+                                }}
+                                className="p-2 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-400 rounded-lg transition"
+                                title="Edit"
+                              >
+                                <Layers className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (item.imageUrl) {
+                                    setVidImage(item.imageUrl);
+                                    setActiveTab('video');
+                                  }
+                                }}
+                                className="p-2 bg-pink-600/20 hover:bg-pink-600/40 text-pink-400 rounded-lg transition"
+                                title="Generate Video"
+                              >
+                                <Film className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (item.imageUrl) {
+                                    setUpscaleInput(item.imageUrl);
+                                    setActiveTab('upscale');
+                                  }
+                                }}
+                                className="p-2 bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-400 rounded-lg transition"
+                                title="Upscale"
+                              >
+                                <ZoomIn className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setGalleryViewerIndex(index);
+                                  setFullScreenMedia({
+                                    url: item.type === 'video' ? item.videoUrl : item.imageUrl,
+                                    blob: item.videoBlob,
+                                    type: item.type === 'video' ? 'video' : 'image',
+                                    label: item.type,
+                                  });
+                                }}
+                                className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg transition"
+                              >
+                                <Maximize2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      )}
                       <span
-                        className={`absolute top-3 left-3 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-slate-950/70 backdrop-blur rounded border ${
+                        className={`absolute top-3 z-10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-slate-950/70 backdrop-blur rounded border ${
+                          isSelectMode ? 'left-11' : 'left-3'
+                        } ${
                           item.type === 'upscale'
                             ? 'text-cyan-300 border-cyan-500/30'
                             : item.type === 'video'
@@ -1803,9 +1860,12 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
+              </div>
+            </div>
           </div>
         ) : (
           <>
@@ -2679,6 +2739,7 @@ export default function App() {
           </>
         )}
       </main>
+      </div>
       </div>
 
       {/* Settings Modal (HF Tokens Management) */}
