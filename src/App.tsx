@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Sparkles,
   Image as ImageIcon,
@@ -27,10 +27,12 @@ import {
   Link2,
   RotateCcw,
   ZoomIn,
-  Compass
+  Compass,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { ImageViewerModal } from './components/ImageViewerModal';
+import { ImageViewerModal, ViewerMediaItem } from './components/ImageViewerModal';
 import { GalleryVideoPreview } from './components/GalleryVideoPreview';
 import {
   RapidAioControls,
@@ -134,8 +136,16 @@ const convertToPngBase64 = async (imageUrl: string): Promise<string> => {
 export default function App() {
   // Navigation & Modal state
   const [activeTab, setActiveTab] = useState<'generate' | 'edit' | 'video' | 'upscale' | 'universal' | 'gallery'>('generate');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [fullScreenMedia, setFullScreenMedia] = useState<{ url?: string; blob?: Blob; type: 'image' | 'video' } | null>(null);
+  const [fullScreenMedia, setFullScreenMedia] = useState<ViewerMediaItem | null>(null);
+  const [galleryViewerIndex, setGalleryViewerIndex] = useState<number | null>(null);
   const [editSpace, setEditSpace] = useState('rdata92/qwen-image-21-uncensored');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isSelectMode, setIsSelectMode] = useState(false);
@@ -1120,8 +1130,101 @@ export default function App() {
       });
   };
 
+  const galleryViewerItems = useMemo<ViewerMediaItem[]>(
+    () =>
+      history.map((item) => ({
+        url: item.type === 'video' ? item.videoUrl : item.imageUrl,
+        blob: item.videoBlob,
+        type: item.type === 'video' ? 'video' : 'image',
+        label: item.type,
+      })),
+    [history]
+  );
+
+  useEffect(() => {
+    if (galleryViewerIndex !== null && galleryViewerIndex >= galleryViewerItems.length) {
+      setGalleryViewerIndex(galleryViewerItems.length > 0 ? galleryViewerItems.length - 1 : null);
+    }
+  }, [galleryViewerIndex, galleryViewerItems.length]);
+
+  const activeTabLabel =
+    activeTab === 'generate'
+      ? 'Generate'
+      : activeTab === 'edit'
+        ? 'Edit'
+        : activeTab === 'video'
+          ? 'Video'
+          : activeTab === 'upscale'
+            ? 'Upscale'
+            : activeTab === 'universal'
+              ? 'Space'
+              : `Gallery (${history.length})`;
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('sidebar_collapsed', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const navItems: Array<{
+    id: 'generate' | 'edit' | 'video' | 'upscale' | 'universal' | 'gallery';
+    label: string;
+    icon: React.ReactNode;
+    activeClass: string;
+    iconClass: string;
+    badge?: number;
+  }> = [
+    {
+      id: 'generate',
+      label: 'Generate',
+      icon: <Sparkles className="h-4 w-4 shrink-0" />,
+      activeClass: 'bg-purple-600 border-purple-500 text-white shadow-lg shadow-purple-600/25',
+      iconClass: 'text-purple-400',
+    },
+    {
+      id: 'edit',
+      label: 'Edit',
+      icon: <Layers className="h-4 w-4 shrink-0" />,
+      activeClass: 'bg-purple-600 border-purple-500 text-white shadow-lg shadow-purple-600/25',
+      iconClass: 'text-purple-400',
+    },
+    {
+      id: 'video',
+      label: 'Video',
+      icon: <Film className="h-4 w-4 shrink-0" />,
+      activeClass: 'bg-pink-600 border-pink-500 text-white shadow-lg shadow-pink-600/25',
+      iconClass: 'text-pink-300',
+    },
+    {
+      id: 'upscale',
+      label: 'Upscale',
+      icon: <ZoomIn className="h-4 w-4 shrink-0" />,
+      activeClass: 'bg-cyan-600 border-cyan-500 text-white shadow-lg shadow-cyan-600/25',
+      iconClass: 'text-cyan-300',
+    },
+    {
+      id: 'universal',
+      label: 'Space',
+      icon: <Compass className="h-4 w-4 shrink-0" />,
+      activeClass: 'bg-amber-600 border-amber-500 text-white shadow-lg shadow-amber-600/25',
+      iconClass: 'text-amber-300',
+    },
+    {
+      id: 'gallery',
+      label: 'Gallery',
+      icon: <History className="h-4 w-4 shrink-0" />,
+      activeClass: 'bg-purple-600 border-purple-500 text-white shadow-lg shadow-purple-600/25',
+      iconClass: 'text-slate-300',
+      badge: history.length,
+    },
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-purple-500 selection:text-white">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex font-sans selection:bg-purple-500 selection:text-white">
       {/* Info Modal */}
       {infoModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1172,116 +1275,168 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Header */}
-      <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-40 px-4 sm:px-6 py-3.5 flex items-center justify-between">
-        <div className="flex items-center space-x-3">
-          <img
-            src="/assets/aistudio/file_0000000087948211bbeb8a80d1c68b65_380910fc.png"
-            alt="AI Studio Logo"
-            className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-contain shrink-0 drop-shadow-[0_2px_10px_rgba(168,85,247,0.35)]"
-          />
-          <h1 className="font-logo text-lg sm:text-2xl tracking-wider flex items-center gap-1.5 select-none leading-none">
-            <span className="font-black bg-gradient-to-r from-fuchsia-500 via-blue-400 to-cyan-400 bg-clip-text text-transparent drop-shadow-[0_1px_8px_rgba(34,211,238,0.25)]">
-              AI
-            </span>
-            <span className="font-bold bg-gradient-to-b from-white via-slate-100 to-indigo-200 bg-clip-text text-transparent drop-shadow-[0_1px_6px_rgba(148,163,184,0.35)]">
-              Studio
-            </span>
-          </h1>
+      {/* Desktop Left Sidebar Navigation */}
+      <aside
+        className={`hidden md:flex flex-col sticky top-0 h-screen shrink-0 bg-slate-900/95 border-r border-slate-800 transition-all duration-200 z-40 ${
+          sidebarCollapsed ? 'w-[72px]' : 'w-60'
+        }`}
+      >
+        {/* Brand + Collapse Toggle */}
+        <div
+          className={`flex items-center border-b border-slate-800/80 h-[68px] px-3 ${
+            sidebarCollapsed ? 'justify-center' : 'justify-between'
+          }`}
+        >
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <img
+              src="/assets/aistudio/file_0000000087948211bbeb8a80d1c68b65_380910fc.png"
+              alt="AI Studio Logo"
+              className="h-9 w-9 rounded-xl object-contain shrink-0 drop-shadow-[0_2px_10px_rgba(168,85,247,0.35)]"
+            />
+            {!sidebarCollapsed && (
+              <h1 className="font-logo text-lg tracking-wider flex items-center gap-1 select-none leading-none truncate">
+                <span className="font-black bg-gradient-to-r from-fuchsia-500 via-blue-400 to-cyan-400 bg-clip-text text-transparent">
+                  AI
+                </span>
+                <span className="font-bold bg-gradient-to-b from-white via-slate-100 to-indigo-200 bg-clip-text text-transparent">
+                  Studio
+                </span>
+              </h1>
+            )}
+          </div>
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition shrink-0"
+              title="Kecilkan sidebar"
+              aria-label="Kecilkan sidebar"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center space-x-2 sm:space-x-3">
-          <div className="hidden md:flex items-center space-x-2">
+        {/* Navigation Links */}
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
+          {navItems.map((item, idx) => {
+            const isActive = activeTab === item.id;
+            return (
+              <React.Fragment key={item.id}>
+                {idx === 5 && <div className="my-2 border-t border-slate-800/80" />}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  title={sidebarCollapsed ? (item.badge !== undefined ? `${item.label} (${item.badge})` : item.label) : undefined}
+                  className={`w-full relative flex items-center rounded-xl border text-sm font-medium transition ${
+                    sidebarCollapsed ? 'justify-center p-2.5' : 'px-3.5 py-2.5 space-x-3'
+                  } ${
+                    isActive
+                      ? item.activeClass
+                      : 'bg-transparent border-transparent text-slate-300 hover:bg-slate-800/80 hover:border-slate-700/80 hover:text-white'
+                  }`}
+                >
+                  <span className={isActive ? 'text-white' : item.iconClass}>{item.icon}</span>
+                  {!sidebarCollapsed && <span className="flex-1 text-left truncate">{item.label}</span>}
+                  {!sidebarCollapsed && item.badge !== undefined && (
+                    <span
+                      className={`text-xs font-semibold px-2 py-0.5 rounded-md ${
+                        isActive ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                  {sidebarCollapsed && item.badge !== undefined && item.badge > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-purple-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center border border-slate-900">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </nav>
+
+        {/* Sidebar Footer: Expand toggle (when collapsed) & Tokens */}
+        <div className="p-3 border-t border-slate-800/80 space-y-2">
+          {sidebarCollapsed && (
             <button
-              onClick={() => setActiveTab('generate')}
-              className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
-                activeTab === 'generate'
-                  ? 'bg-purple-600 border-purple-500 text-white shadow-lg shadow-purple-600/30'
-                  : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-              }`}
+              type="button"
+              onClick={toggleSidebar}
+              className="w-full flex items-center justify-center p-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-700/70 transition"
+              title="Perluas sidebar"
+              aria-label="Perluas sidebar"
             >
-              <Sparkles className="h-4 w-4" />
-              <span>Generate</span>
+              <PanelLeftOpen className="h-4 w-4" />
             </button>
-
-            <button
-              onClick={() => setActiveTab('edit')}
-              className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
-                activeTab === 'edit'
-                  ? 'bg-purple-600 border-purple-500 text-white shadow-lg shadow-purple-600/30'
-                  : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-              }`}
-            >
-              <Layers className="h-4 w-4" />
-              <span>Edit</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('video')}
-              className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
-                activeTab === 'video'
-                  ? 'bg-pink-600 border-pink-500 text-white shadow-lg shadow-pink-600/30'
-                  : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-              }`}
-            >
-              <Film className="h-4 w-4 text-pink-300" />
-              <span>Video</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('upscale')}
-              className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
-                activeTab === 'upscale'
-                  ? 'bg-cyan-600 border-cyan-500 text-white shadow-lg shadow-cyan-600/30'
-                  : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-              }`}
-            >
-              <ZoomIn className="h-4 w-4 text-cyan-300" />
-              <span>Upscale</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('universal')}
-              className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
-                activeTab === 'universal'
-                  ? 'bg-amber-600 border-amber-500 text-white shadow-lg shadow-amber-600/30'
-                  : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-              }`}
-            >
-              <Compass className="h-4 w-4 text-amber-300" />
-              <span>Space</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('gallery')}
-              className={`px-3.5 py-2 rounded-xl border flex items-center space-x-2 text-sm font-medium transition ${
-                activeTab === 'gallery'
-                  ? 'bg-purple-600 border-purple-500 text-white shadow-lg shadow-purple-600/30'
-                  : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-              }`}
-            >
-              <History className="h-4 w-4" />
-              <span>Gallery ({history.length})</span>
-            </button>
-          </div>
-
-          <div className="hidden sm:block">
-            <PWAInstallButton />
-          </div>
-
+          )}
           <button
+            type="button"
             onClick={() => setIsSettingsOpen(true)}
-            className="px-3 py-2 sm:px-3.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center space-x-1.5 sm:space-x-2 text-xs sm:text-sm font-medium transition shadow-sm hover:border-purple-500/50"
+            title={sidebarCollapsed ? 'Settings' : undefined}
+            className={`w-full relative flex items-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-medium transition shadow-sm hover:border-purple-500/50 ${
+              sidebarCollapsed ? 'justify-center p-2.5' : 'px-3.5 py-2.5 justify-between'
+            }`}
           >
-            <Key className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-purple-400" />
-            <span className="hidden xs:inline">Tokens</span>
-            <span>({tokenStatuses.length})</span>
-            {tokenStatuses.some(t => t.status === 'valid') && (
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping"></span>
+            <span className="flex items-center space-x-2.5 min-w-0">
+              <Settings className="h-4 w-4 text-purple-400 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Settings</span>}
+            </span>
+            {!sidebarCollapsed && tokenStatuses.some(t => t.status === 'valid') && (
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+            )}
+            {sidebarCollapsed && tokenStatuses.some(t => t.status === 'valid') && (
+              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-400" />
             )}
           </button>
         </div>
-      </header>
+      </aside>
+
+      {/* Right Content Column */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        {/* Top Header */}
+        <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30 px-4 sm:px-6 h-[68px] flex items-center justify-between shrink-0">
+          {/* Mobile Brand */}
+          <div className="flex md:hidden items-center space-x-2.5">
+            <img
+              src="/assets/aistudio/file_0000000087948211bbeb8a80d1c68b65_380910fc.png"
+              alt="AI Studio Logo"
+              className="h-9 w-9 rounded-xl object-contain shrink-0 drop-shadow-[0_2px_10px_rgba(168,85,247,0.35)]"
+            />
+            <h1 className="font-logo text-lg tracking-wider flex items-center gap-1 select-none leading-none">
+              <span className="font-black bg-gradient-to-r from-fuchsia-500 via-blue-400 to-cyan-400 bg-clip-text text-transparent">
+                AI
+              </span>
+              <span className="font-bold bg-gradient-to-b from-white via-slate-100 to-indigo-200 bg-clip-text text-transparent">
+                Studio
+              </span>
+            </h1>
+          </div>
+
+          {/* Desktop Active Section Heading */}
+          <div className="hidden md:flex items-center space-x-2.5">
+            <h2 className="text-base font-bold text-slate-100 tracking-tight">{activeTabLabel}</h2>
+          </div>
+
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            <div className="hidden sm:block">
+              <PWAInstallButton />
+            </div>
+
+            <button
+              onClick={() => setIsSettingsOpen(true)}
+              aria-label="Settings"
+              className="md:hidden px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center space-x-1.5 text-xs font-medium transition shadow-sm hover:border-purple-500/50"
+            >
+              <Settings className="h-3.5 w-3.5 text-purple-400" />
+              <span className="hidden xs:inline">Settings</span>
+              {tokenStatuses.some(t => t.status === 'valid') && (
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping"></span>
+              )}
+            </button>
+          </div>
+        </header>
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start pb-24 md:pb-6">
@@ -1534,11 +1689,15 @@ export default function App() {
                             <ZoomIn className="h-3.5 w-3.5" />
                           </button>
                           <button
-                            onClick={() => setFullScreenMedia({
-                              url: item.type === 'video' ? item.videoUrl : item.imageUrl,
-                              blob: item.videoBlob,
-                              type: item.type === 'video' ? 'video' : 'image',
-                            })}
+                            onClick={() => {
+                              setGalleryViewerIndex(index);
+                              setFullScreenMedia({
+                                url: item.type === 'video' ? item.videoUrl : item.imageUrl,
+                                blob: item.videoBlob,
+                                type: item.type === 'video' ? 'video' : 'image',
+                                label: item.type,
+                              });
+                            }}
                             className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg transition"
                           >
                             <Maximize2 className="h-3.5 w-3.5" />
@@ -2443,6 +2602,7 @@ export default function App() {
           </>
         )}
       </main>
+      </div>
 
       {/* Settings Modal (HF Tokens Management) */}
       {isSettingsOpen && (
@@ -2632,7 +2792,13 @@ export default function App() {
       {/* Full Screen Media Modal with Pan & Zoom (Mouse Wheel, Pinch, Drag) */}
       <ImageViewerModal
         media={fullScreenMedia}
-        onClose={() => setFullScreenMedia(null)}
+        items={galleryViewerIndex !== null ? galleryViewerItems : undefined}
+        currentIndex={galleryViewerIndex ?? undefined}
+        onNavigate={(nextIdx) => setGalleryViewerIndex(nextIdx)}
+        onClose={() => {
+          setFullScreenMedia(null);
+          setGalleryViewerIndex(null);
+        }}
         onDownload={downloadMedia}
       />
 
