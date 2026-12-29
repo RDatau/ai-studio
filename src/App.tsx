@@ -46,7 +46,8 @@ import {
   DEFAULT_LTX_AUDIO_SETTINGS,
   LtxAudioSettingsState,
 } from './components/LtxAudioControls';
-import { HFSpaceUrlInput, pushSpaceUrlHistory } from './components/HFSpaceUrlInput';
+import { HFSpaceUrlInput, pushSpaceUrlHistory, SPACE_HISTORY_EVENT } from './components/HFSpaceUrlInput';
+import { DatabaseBackupSection } from './components/DatabaseBackupSection';
 import { SteppeUpscaleControls } from './components/SteppeUpscaleControls';
 import { ImageCompareSlider } from './components/ImageCompareSlider';
 import { UniversalSpaceTab } from './components/UniversalSpaceTab';
@@ -1128,6 +1129,82 @@ export default function App() {
         a.click();
         document.body.removeChild(a);
       });
+  };
+
+  const handleRestoreComplete = async (result: { restoredSettings: Record<string, string> }) => {
+    const { getHistory } = await import('./utils/db');
+    const items = await getHistory();
+    items.sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    setHistory(items);
+
+    const s = result.restoredSettings;
+    if (s.qwen_hf_tokens !== undefined) {
+      setTokenInputText(s.qwen_hf_tokens);
+      const parsedTokens = s.qwen_hf_tokens
+        .split('\n')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      setTokenStatuses(parsedTokens.map((token) => ({ token, status: 'untested' })));
+    }
+    if (s.qwen_gemini_keys !== undefined) {
+      setGeminiKeyInputText(s.qwen_gemini_keys);
+    }
+    if (s.qwen_gemini_model !== undefined) {
+      setGeminiModel(s.qwen_gemini_model || DEFAULT_GEMINI_MODEL);
+    }
+    if (s.qwen_gen_space_url !== undefined) {
+      setGenSpaceUrl(s.qwen_gen_space_url || DEFAULT_QWEN_GEN_SPACE_URL);
+    }
+    if (s.qwen_edit_space_urls !== undefined) {
+      try {
+        setEditSpaceUrls(JSON.parse(s.qwen_edit_space_urls));
+      } catch {}
+    }
+    if (s.ltx_video_space_url !== undefined) {
+      setVidSpaceUrl(s.ltx_video_space_url || DEFAULT_LTX_SPACE_URL);
+    }
+    if (s.steppe_upscale_space_url !== undefined) {
+      setUpscaleSpaceUrl(s.steppe_upscale_space_url || DEFAULT_STEPPE_SPACE_URL);
+    }
+    if (s.sidebar_collapsed !== undefined) {
+      setSidebarCollapsed(s.sidebar_collapsed === 'true');
+    }
+
+    // Notify all Space URL history inputs to reload from localStorage
+    try {
+      window.dispatchEvent(new CustomEvent(SPACE_HISTORY_EVENT));
+    } catch {}
+  };
+
+  const handleResetComplete = (result: {
+    clearedGallery: boolean;
+    clearedCredentials: boolean;
+    clearedBookmarksHistory: boolean;
+  }) => {
+    if (result.clearedGallery) {
+      setHistory([]);
+      setSelectedIds([]);
+      setIsSelectMode(false);
+      setGalleryViewerIndex(null);
+      setFullScreenMedia(null);
+    }
+    if (result.clearedCredentials) {
+      setTokenInputText('');
+      setTokenStatuses([]);
+      setGeminiKeyInputText('');
+      setGeminiModel(DEFAULT_GEMINI_MODEL);
+      setGeminiTestResult(null);
+    }
+    if (result.clearedBookmarksHistory) {
+      setGenSpaceUrl(DEFAULT_QWEN_GEN_SPACE_URL);
+      setEditSpaceUrls({});
+      setVidSpaceUrl(DEFAULT_LTX_SPACE_URL);
+      setUpscaleSpaceUrl(DEFAULT_STEPPE_SPACE_URL);
+      setSidebarCollapsed(false);
+      try {
+        window.dispatchEvent(new CustomEvent(SPACE_HISTORY_EVENT));
+      } catch {}
+    }
   };
 
   const galleryViewerItems = useMemo<ViewerMediaItem[]>(
@@ -2775,6 +2852,12 @@ export default function App() {
                   )}
                 </div>
               </div>
+
+              <DatabaseBackupSection
+                historyCount={history.length}
+                onRestoreComplete={handleRestoreComplete}
+                onResetComplete={handleResetComplete}
+              />
             </div>
 
             <div className="flex justify-end pt-3 sm:pt-4 border-t border-slate-800 shrink-0">

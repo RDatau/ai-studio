@@ -35,6 +35,7 @@ import {
 } from '../services/universalSpaceService';
 import { ImageCompareSlider } from './ImageCompareSlider';
 import { useBlobMediaUrl } from '../utils/mediaBlobUrl';
+import { SPACE_HISTORY_EVENT } from './HFSpaceUrlInput';
 
 const STORAGE_URL_KEY = 'universal_space_last_url';
 const STORAGE_BOOKMARKS_KEY = 'universal_space_bookmarks';
@@ -510,6 +511,52 @@ export const UniversalSpaceTab: React.FC<UniversalSpaceTabProps> = ({
     } catch {}
     return [];
   });
+
+  useEffect(() => {
+    const syncFromStorage = (event: Event) => {
+      const detail = (event as CustomEvent<{ storageKey?: string }>).detail;
+      if (
+        detail?.storageKey &&
+        detail.storageKey !== STORAGE_URL_KEY &&
+        detail.storageKey !== STORAGE_BOOKMARKS_KEY &&
+        detail.storageKey !== STORAGE_HISTORY_KEY
+      ) {
+        return;
+      }
+
+      setSpaceUrlInput(localStorage.getItem(STORAGE_URL_KEY) || '');
+
+      try {
+        const savedBookmarks = localStorage.getItem(STORAGE_BOOKMARKS_KEY);
+        const parsedBookmarks = savedBookmarks ? JSON.parse(savedBookmarks) : [];
+        setBookmarks(Array.isArray(parsedBookmarks) ? parsedBookmarks : []);
+      } catch {
+        setBookmarks([]);
+      }
+
+      try {
+        const savedHistory = localStorage.getItem(STORAGE_HISTORY_KEY);
+        const parsedHistory = savedHistory ? JSON.parse(savedHistory) : [];
+        if (Array.isArray(parsedHistory)) {
+          setUrlHistory(
+            parsedHistory
+              .filter(
+                (item): item is UrlHistoryItem =>
+                  Boolean(item) && typeof item.url === 'string' && item.url.trim().length > 0
+              )
+              .slice(0, MAX_HISTORY_URLS)
+          );
+        } else {
+          setUrlHistory([]);
+        }
+      } catch {
+        setUrlHistory([]);
+      }
+    };
+
+    window.addEventListener(SPACE_HISTORY_EVENT, syncFromStorage);
+    return () => window.removeEventListener(SPACE_HISTORY_EVENT, syncFromStorage);
+  }, []);
 
   const [isInspecting, setIsInspecting] = useState(false);
   const [inspectStatus, setInspectStatus] = useState('');
