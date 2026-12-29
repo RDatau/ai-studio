@@ -137,6 +137,12 @@ const convertToPngBase64 = async (imageUrl: string): Promise<string> => {
 export default function App() {
   // Navigation & Modal state
   const [activeTab, setActiveTab] = useState<'generate' | 'edit' | 'video' | 'upscale' | 'universal' | 'gallery'>('generate');
+  const SIDEBAR_DEFAULT_WIDTH = 240;
+  const SIDEBAR_COLLAPSED_WIDTH = 72;
+  const SIDEBAR_MIN_WIDTH = 180;
+  const SIDEBAR_MAX_WIDTH = 400;
+  const SIDEBAR_COLLAPSE_THRESHOLD = 120;
+
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('sidebar_collapsed') === 'true';
@@ -144,6 +150,24 @@ export default function App() {
       return false;
     }
   });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('sidebar_width'));
+      if (Number.isFinite(saved) && saved >= SIDEBAR_MIN_WIDTH && saved <= SIDEBAR_MAX_WIDTH) {
+        return saved;
+      }
+    } catch {}
+    return SIDEBAR_DEFAULT_WIDTH;
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const sidebarWidthRef = useRef<number>(sidebarWidth);
+  const sidebarCollapsedRef = useRef<boolean>(sidebarCollapsed);
+  useEffect(() => {
+    sidebarWidthRef.current = sidebarWidth;
+  }, [sidebarWidth]);
+  useEffect(() => {
+    sidebarCollapsedRef.current = sidebarCollapsed;
+  }, [sidebarCollapsed]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [fullScreenMedia, setFullScreenMedia] = useState<ViewerMediaItem | null>(null);
   const [galleryViewerIndex, setGalleryViewerIndex] = useState<number | null>(null);
@@ -1169,6 +1193,12 @@ export default function App() {
     if (s.sidebar_collapsed !== undefined) {
       setSidebarCollapsed(s.sidebar_collapsed === 'true');
     }
+    if (s.sidebar_width !== undefined) {
+      const savedW = Number(s.sidebar_width);
+      if (Number.isFinite(savedW) && savedW >= SIDEBAR_MIN_WIDTH && savedW <= SIDEBAR_MAX_WIDTH) {
+        setSidebarWidth(savedW);
+      }
+    }
 
     // Notify all Space URL history inputs to reload from localStorage
     try {
@@ -1246,6 +1276,61 @@ export default function App() {
       return next;
     });
   };
+
+  const handleSidebarResizeStart = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    setIsResizingSidebar(true);
+
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const rawX = moveEvent.clientX;
+      if (rawX < SIDEBAR_COLLAPSE_THRESHOLD) {
+        if (!sidebarCollapsedRef.current) {
+          sidebarCollapsedRef.current = true;
+          setSidebarCollapsed(true);
+        }
+      } else {
+        const clamped = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, rawX));
+        if (sidebarCollapsedRef.current) {
+          sidebarCollapsedRef.current = false;
+          setSidebarCollapsed(false);
+        }
+        sidebarWidthRef.current = clamped;
+        setSidebarWidth(clamped);
+      }
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      setIsResizingSidebar(false);
+      try {
+        localStorage.setItem('sidebar_collapsed', String(sidebarCollapsedRef.current));
+        localStorage.setItem('sidebar_width', String(Math.round(sidebarWidthRef.current)));
+      } catch {}
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  }, []);
+
+  const handleSidebarResizeReset = useCallback(() => {
+    setSidebarCollapsed(false);
+    setSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+    try {
+      localStorage.setItem('sidebar_collapsed', 'false');
+      localStorage.setItem('sidebar_width', String(SIDEBAR_DEFAULT_WIDTH));
+    } catch {}
+  }, []);
 
   const navItems: Array<{
     id: 'generate' | 'edit' | 'video' | 'upscale' | 'universal' | 'gallery';
@@ -1354,8 +1439,9 @@ export default function App() {
 
       {/* Desktop Left Sidebar Navigation */}
       <aside
-        className={`hidden md:flex flex-col h-full shrink-0 bg-slate-900/95 border-r border-slate-800 transition-all duration-200 z-40 ${
-          sidebarCollapsed ? 'w-[72px]' : 'w-60'
+        style={{ width: sidebarCollapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth }}
+        className={`relative hidden md:flex flex-col h-full shrink-0 bg-slate-900/95 border-r border-slate-800 z-40 ${
+          isResizingSidebar ? '' : 'transition-[width] duration-200'
         }`}
       >
         {/* Brand + Collapse Toggle */}
@@ -1467,6 +1553,28 @@ export default function App() {
               <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-400" />
             )}
           </button>
+        </div>
+
+        {/* Drag-to-resize handle */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Ubah lebar sidebar"
+          aria-valuemin={SIDEBAR_MIN_WIDTH}
+          aria-valuemax={SIDEBAR_MAX_WIDTH}
+          aria-valuenow={sidebarCollapsed ? SIDEBAR_COLLAPSED_WIDTH : Math.round(sidebarWidth)}
+          title="Tarik untuk ubah lebar sidebar (klik ganda untuk reset)"
+          onPointerDown={handleSidebarResizeStart}
+          onDoubleClick={handleSidebarResizeReset}
+          className="group absolute top-0 -right-1 bottom-0 w-2.5 cursor-col-resize z-50 flex items-center justify-center touch-none select-none"
+        >
+          <span
+            className={`w-[2px] h-full transition-colors duration-150 ${
+              isResizingSidebar
+                ? 'bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.8)]'
+                : 'bg-transparent group-hover:bg-purple-500/70'
+            }`}
+          />
         </div>
       </aside>
 
