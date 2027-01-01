@@ -123,31 +123,9 @@ export async function applyFitPadBlurAspectRatio(
     };
   }
 
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-
-  // Background cover calculation (slightly overscaled to prevent dark/transparent blur edges)
-  const coverScale = Math.max(targetWidth / origWidth, targetHeight / origHeight);
-  const bgOverscale = 1.14;
-  const bgW = origWidth * coverScale * bgOverscale;
-  const bgH = origHeight * coverScale * bgOverscale;
-  const bgX = (targetWidth - bgW) / 2;
-  const bgY = (targetHeight - bgH) / 2;
-
-  // Base unblurred cover underneath ensures 100% opaque canvas edges even with large CSS blurs
-  ctx.drawImage(img, bgX, bgY, bgW, bgH);
-
-  const blurPx = Math.max(18, Math.round(longestSide * 0.035));
-  const supportsCanvasFilter = typeof ctx.filter === 'string';
-
-  if (supportsCanvasFilter) {
-    ctx.save();
-    ctx.filter = `blur(${blurPx}px)`;
-    ctx.drawImage(img, bgX, bgY, bgW, bgH);
-    ctx.restore();
-  } else {
-    drawDownscaledBlur(ctx, img, targetWidth, targetHeight, origWidth, origHeight);
-  }
+  // Fill padded areas with solid black
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, targetWidth, targetHeight);
 
   // Draw the sharp original image centered and completely visible (Fit / Contain)
   const fitScale = Math.min(targetWidth / origWidth, targetHeight / origHeight);
@@ -168,31 +146,4 @@ export async function applyFitPadBlurAspectRatio(
     targetWidth,
     targetHeight,
   };
-}
-
-function drawDownscaledBlur(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  targetWidth: number,
-  targetHeight: number,
-  origWidth: number,
-  origHeight: number
-) {
-  const miniCanvas = document.createElement('canvas');
-  const miniScale = 0.04;
-  miniCanvas.width = Math.max(12, Math.round(targetWidth * miniScale));
-  miniCanvas.height = Math.max(12, Math.round(targetHeight * miniScale));
-  const miniCtx = miniCanvas.getContext('2d');
-  if (!miniCtx) return;
-
-  const coverScale = Math.max(miniCanvas.width / origWidth, miniCanvas.height / origHeight);
-  const mw = origWidth * coverScale;
-  const mh = origHeight * coverScale;
-  miniCtx.imageSmoothingEnabled = true;
-  miniCtx.imageSmoothingQuality = 'high';
-  miniCtx.drawImage(img, (miniCanvas.width - mw) / 2, (miniCanvas.height - mh) / 2, mw, mh);
-
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(miniCanvas, 0, 0, targetWidth, targetHeight);
 }

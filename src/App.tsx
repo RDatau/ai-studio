@@ -729,7 +729,7 @@ export default function App() {
             Number(intentData.ratioHeight) > 0
           ) {
             const label = intentData.ratioLabel || `${intentData.ratioWidth}:${intentData.ratioHeight}`;
-            setLoadingMessage(`Adapting canvas to ${label} (Fit/Pad Blur)...`);
+            setLoadingMessage(`Adapting canvas to ${label} (Fit/Pad Black)...`);
             const padded = await applyFitPadBlurAspectRatio(
               mainImage,
               Number(intentData.ratioWidth),
@@ -737,7 +737,7 @@ export default function App() {
             );
             if (padded.changed) {
               baseImageToSend = padded.dataUrl;
-              promptToSend = `Fill and expand the blurred padded areas seamlessly to match the original image in lighting, colors, perspective, and textures with natural continuous details and no visible borders or seams. ${editPrompt.trim()}`;
+              promptToSend = `Fill black area to match background. ${editPrompt.trim()}`;
               setLoadingMessage(
                 `Canvas resized (${padded.origWidth}×${padded.origHeight} → ${padded.targetWidth}×${padded.targetHeight}). Pushing to Hugging Face...`
               );
