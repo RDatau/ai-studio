@@ -3,7 +3,7 @@ import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { enhancePrompt, validateApiKey } from './src/services/geminiClientService.ts';
+import { enhancePrompt, validateApiKey, detectAspectRatioIntent } from './src/services/geminiClientService.ts';
 import { testToken } from './src/services/hfBackendService.ts';
 import hfProxyRouter from './src/api/hf-proxy.ts';
 
@@ -40,6 +40,32 @@ app.post('/api/validate-gemini-key', async (req, res) => {
     return res.json(result);
   } catch (err: any) {
     return res.status(500).json({ valid: false, message: err.message });
+  }
+});
+
+app.post('/api/detect-aspect-ratio', async (req, res) => {
+  try {
+    const { prompt, keys, model, lastWorkingIndex, currentWidth, currentHeight } = req.body;
+    const result = await detectAspectRatioIntent(
+      prompt,
+      keys,
+      model,
+      lastWorkingIndex,
+      currentWidth,
+      currentHeight
+    );
+    return res.json(result);
+  } catch (err: any) {
+    console.error('Aspect ratio intent detection error:', err);
+    return res.status(500).json({
+      success: false,
+      shouldChange: false,
+      ratioWidth: null,
+      ratioHeight: null,
+      ratioLabel: null,
+      reason: err.message || 'Aspect ratio intent detection failed',
+      error: err.message || 'Aspect ratio intent detection failed',
+    });
   }
 });
 

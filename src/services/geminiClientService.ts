@@ -409,3 +409,196 @@ export async function validateApiKey(
       : 'API Key tidak valid atau tidak memiliki akses model.',
   };
 }
+
+export interface AspectRatioIntentResult {
+  success: boolean;
+  skipped?: boolean;
+  shouldChange: boolean;
+  ratioWidth: number | null;
+  ratioHeight: number | null;
+  ratioLabel: string | null;
+  reason: string;
+  usedIndex?: number;
+  usedModel?: string;
+  error?: string;
+}
+
+/**
+ * Uses Gemini Interactions API structured JSON output to understand whether the
+ * user's image-edit prompt intends to change the aspect ratio / frame format.
+ * Pure AI "User Intent" understanding — no regex parsing of the prompt.
+ */
+export async function detectAspectRatioIntent(
+  prompt: string,
+  keys?: string | string[],
+  model?: string,
+  lastWorkingIndex?: number | string,
+  currentWidth?: number,
+  currentHeight?: number
+): Promise<AspectRatioIntentResult> {
+  if (!prompt || !prompt.trim()) {
+    return {
+      success: true,
+      shouldChange: false,
+      ratioWidth: null,
+      ratioHeight: null,
+      ratioLabel: null,
+      reason: 'Prompt kosong.',
+    };
+  }
+
+  const allKeys = getAllGeminiApiKeys(keys);
+  if (allKeys.length === 0) {
+    return {
+      success: false,
+      skipped: true,
+      shouldChange: false,
+      ratioWidth: null,
+      ratioHeight: null,
+      ratioLabel: null,
+      reason: 'Tidak ada Gemini API Key yang tersedia.',
+    };
+  }
+
+  const targetModel = (model || '').trim() || DEFAULT_GEMINI_MODEL;
+  const dimensionContext =
+    currentWidth && currentHeight
+      ? `Current input image dimensions: ${currentWidth}x${currentHeight} (ratio ${(currentWidth / currentHeight).toFixed(2)}:1).`
+      : 'Current input image dimensions are unknown.';
+
+  const systemInstruction = `You analyze image-editing prompts to detect whether the user intends to change the output image's aspect ratio, frame proportions, or orientation.
+Understand intent across Indonesian, English, and other languages, including implicit references:
+- Explicit ratios (e.g., "16:9", "9:16", "4:5", "21:9", "3:2", "2:3", "1:1", "4:3").
+- Format/platform intent (e.g., "YouTube thumbnail", "widescreen", "cinematic", "landscape" -> 16:9; "Reels", "TikTok", "Shorts", "Story", "HP wallpaper", "vertikal", "potret layar penuh" -> 9:16; "Instagram feed portrait" -> 4:5; "square", "persegi", "kotak", "avatar", "PP" -> 1:1; "ultrawide", "banner bioskop" -> 21:9; "foto cetak klasik" -> 3:2 or 2:3; "portrait" -> 3:4 or 9:16 based on context).
+- Negative/preservation intent (e.g., "jangan ubah rasio", "tetap rasio asli", "keep original aspect ratio", "don't change dimensions") -> shouldChange MUST be false.
+- Non-ratio numbers (e.g., time "10:30", score "3:1", bible verse, clothing size, age, count, camera focal length) -> shouldChange MUST be false.
+- Pure content edits (e.g., "ganti baju jadi merah", "tambahkan kucing", "ubah pencahayaan jadi malam", "perbaiki wajah") without framing/ratio change -> shouldChange MUST be false.
+- If the user requests a ratio or orientation that is essentially the same as the current input image dimensions, set shouldChange to false.`;
+
+  const userInput = `${dimensionContext}\n\nUser edit prompt:\n${prompt.trim()}`;
+
+  const schema = {
+    type: 'object',
+    properties: {
+      shouldChange: {
+        type: 'boolean',
+        description: 'True only if the user clearly intends to change the image aspect ratio or orientation/format to something different from the current image.',
+      },
+      ratioWidth: {
+        type: 'number',
+        description: 'Target width proportion (positive number, e.g. 16). Use 0 if shouldChange is false.',
+      },
+      ratioHeight: {
+        type: 'number',
+        description: 'Target height proportion (positive number, e.g. 9). Use 0 if shouldChange is false.',
+      },
+      ratioLabel: {
+        type: 'string',
+        description: 'Short ratio label like "16:9", "9:16", "4:5", "1:1". Use empty string if shouldChange is false.',
+      },
+      reason: {
+        type: 'string',
+        description: 'Brief explanation in Indonesian.',
+      },
+    },
+    required: ['shouldChange', 'ratioWidth', 'ratioHeight', 'ratioLabel', 'reason'],
+  };
+
+  const preferredIdx =
+    lastWorkingIndex !== undefined && lastWorkingIndex !== null && Number(lastWorkingIndex) > 0
+      ? Number(lastWorkingIndex) - 1
+      : undefined;
+
+  const triedKeys = new Set<string>();
+  let lastErrorMessage = '';
+
+  for (let attempt = 0; attempt < allKeys.length; attempt++) {
+    const keyObj = getNextAvailableGeminiKey(allKeys, triedKeys, attempt === 0 ? preferredIdx : undefined);
+    if (!keyObj) break;
+    const { key, index } = keyObj;
+    triedKeys.add(key);
+
+    const modelCandidates = getModelCandidates(targetModel);
+    let keyFatalHandled = false;
+
+    for (const candidateModel of modelCandidates) {
+      try {
+        const aiInstance = createGeminiClient(key);
+        const interaction = await aiInstance.interactions.create({
+          model: candidateModel,
+          system_instruction: systemInstruction,
+          input: userInput,
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema,
+          },
+        });
+
+        const rawJson = interaction.output_text?.trim();
+        if (!rawJson) {
+          throw new Error(`Model ${candidateModel} mengembalikan respons kosong.`);
+        }
+
+        const parsed = JSON.parse(rawJson);
+        const rw = Number(parsed.ratioWidth);
+        const rh = Number(parsed.ratioHeight);
+        const validRatio =
+          Boolean(parsed.shouldChange) &&
+          Number.isFinite(rw) &&
+          Number.isFinite(rh) &&
+          rw > 0 &&
+          rh > 0;
+
+        currentGeminiKeyIndex = index;
+        return {
+          success: true,
+          shouldChange: validRatio,
+          ratioWidth: validRatio ? rw : null,
+          ratioHeight: validRatio ? rh : null,
+          ratioLabel: validRatio
+            ? (typeof parsed.ratioLabel === 'string' && parsed.ratioLabel.trim()
+                ? parsed.ratioLabel.trim()
+                : `${rw}:${rh}`)
+            : null,
+          reason: typeof parsed.reason === 'string' ? parsed.reason : '',
+          usedIndex: index + 1,
+          usedModel: candidateModel,
+        };
+      } catch (err: any) {
+        const details = parseGeminiErrorDetails(err);
+        lastErrorMessage = details.message;
+
+        if (details.isModelNotFound) {
+          continue;
+        }
+        if (details.isQuotaOrRateLimit || details.isInvalidOrUnauthorizedKey) {
+          markGeminiKeyExhausted(key);
+          keyFatalHandled = true;
+          break;
+        }
+        keyFatalHandled = true;
+        break;
+      }
+    }
+
+    if (!keyFatalHandled && lastErrorMessage) {
+      // Model not found on all candidates for this key — rotating keys won't fix a 404 model name
+      break;
+    }
+  }
+
+  return {
+    success: false,
+    shouldChange: false,
+    ratioWidth: null,
+    ratioHeight: null,
+    ratioLabel: null,
+    reason: lastErrorMessage
+      ? `Gagal memeriksa rasio dengan Gemini (${targetModel}): ${lastErrorMessage}`
+      : 'Semua Gemini API Key gagal dihubungi.',
+    error: lastErrorMessage || 'Semua Gemini API Key gagal dihubungi.',
+  };
+}
+

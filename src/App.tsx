@@ -75,6 +75,7 @@ import {
 import { fetchUrlToBlob } from './services/huggingFaceService';
 import { useBlobMediaUrl, createVideoThumbnail, compressImageToThumbnail, dataUrlToBlob } from './utils/mediaBlobUrl';
 import { resizeImageForGemini } from './utils/resizeImageForGemini';
+import { applyFitPadBlurAspectRatio, getImageDimensions } from './utils/fitPadBlurImage';
 import { DEFAULT_GEMINI_MODEL, GEMINI_MODEL_OPTIONS } from './constants/geminiModels';
 
 interface GenerationHistoryItem {
@@ -684,11 +685,72 @@ export default function App() {
     }
 
     setIsLoading(true);
-    setLoadingMessage('Preparing reference image & pushing to Hugging Face...');
+    setLoadingMessage('Checking prompt intent for aspect ratio...');
 
     try {
       const tokens = getTokensArray();
       const lastWorkingIndex = Number(localStorage.getItem('qwen_edit_last_working_index') || 0);
+
+      let baseImageToSend = mainImage;
+      let promptToSend = editPrompt;
+
+      // AI "User Intent" detection for aspect ratio changes (mainImage only; extra images untouched)
+      try {
+        const geminiKeyStr = geminiKeyInputText.trim()
+          ? geminiKeyInputText
+          : (localStorage.getItem('qwen_gemini_keys') || '');
+        const geminiKeys = geminiKeyStr.split('\n').map(l => l.trim()).filter(Boolean);
+        const geminiLastWorkingIndex = localStorage.getItem('gemini_last_working_index') || 0;
+        const activeGeminiModel = geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+        const origDims = await getImageDimensions(mainImage);
+
+        const intentRes = await fetch('/api/detect-aspect-ratio', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: editPrompt,
+            keys: geminiKeys,
+            lastWorkingIndex: geminiLastWorkingIndex,
+            model: activeGeminiModel,
+            currentWidth: origDims?.width,
+            currentHeight: origDims?.height,
+          }),
+        });
+
+        if (intentRes.ok) {
+          const intentData = await intentRes.json();
+          if (intentData?.usedIndex !== undefined) {
+            localStorage.setItem('gemini_last_working_index', String(intentData.usedIndex));
+          }
+          if (
+            intentData?.success &&
+            intentData?.shouldChange &&
+            Number(intentData.ratioWidth) > 0 &&
+            Number(intentData.ratioHeight) > 0
+          ) {
+            const label = intentData.ratioLabel || `${intentData.ratioWidth}:${intentData.ratioHeight}`;
+            setLoadingMessage(`Adapting canvas to ${label} (Fit/Pad Blur)...`);
+            const padded = await applyFitPadBlurAspectRatio(
+              mainImage,
+              Number(intentData.ratioWidth),
+              Number(intentData.ratioHeight)
+            );
+            if (padded.changed) {
+              baseImageToSend = padded.dataUrl;
+              promptToSend = `Fill and expand the blurred padded areas seamlessly to match the original image in lighting, colors, perspective, and textures with natural continuous details and no visible borders or seams. ${editPrompt.trim()}`;
+              setLoadingMessage(
+                `Canvas resized (${padded.origWidth}×${padded.origHeight} → ${padded.targetWidth}×${padded.targetHeight}). Pushing to Hugging Face...`
+              );
+            }
+          }
+        }
+      } catch (intentErr) {
+        console.warn('Aspect ratio intent check skipped:', intentErr);
+      }
+
+      if (baseImageToSend === mainImage) {
+        setLoadingMessage('Preparing reference image & pushing to Hugging Face...');
+      }
 
       const activeSteps = isRapidAio ? rapidAioSettings.steps : editSteps;
       const activeSeed = isRapidAio ? rapidAioSettings.seed : editSeed;
@@ -701,9 +763,9 @@ export default function App() {
       pushSpaceUrlHistory(editHistoryKey, editSpaceUrlToUse);
 
       const result = await generateQwenImageI2I({
-        baseImage: mainImage,
+        baseImage: baseImageToSend,
         inputImage2: isRapidAio ? rapidAioSettings.inputImage2 : null,
-        prompt: editPrompt,
+        prompt: promptToSend,
         spaceUrl: editSpaceUrlToUse,
         isRapidAio,
         tokens,
