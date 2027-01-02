@@ -29,7 +29,9 @@ import {
   ZoomIn,
   Compass,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ImageViewerModal, ViewerMediaItem } from './components/ImageViewerModal';
@@ -151,6 +153,25 @@ export default function App() {
       return false;
     }
   });
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('app_theme') !== 'light';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    const theme = isDarkMode ? 'dark' : 'light';
+    document.documentElement.classList.toggle('light', !isDarkMode);
+    document.documentElement.dataset.theme = theme;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDarkMode ? '#0f172a' : '#f1f5f9');
+    }
+    try {
+      localStorage.setItem('app_theme', theme);
+    } catch {}
+  }, [isDarkMode]);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('sidebar_width'));
@@ -1523,7 +1544,13 @@ export default function App() {
                 <span className="font-black bg-gradient-to-r from-fuchsia-500 via-blue-400 to-cyan-400 bg-clip-text text-transparent">
                   AI
                 </span>
-                <span className="font-bold bg-gradient-to-b from-white via-slate-100 to-indigo-200 bg-clip-text text-transparent">
+                <span
+                  className={`font-bold bg-gradient-to-b bg-clip-text text-transparent ${
+                    isDarkMode
+                      ? 'from-white via-slate-100 to-indigo-200'
+                      : 'from-slate-900 via-slate-700 to-indigo-700'
+                  }`}
+                >
                   Studio
                 </span>
               </h1>
@@ -1558,7 +1585,7 @@ export default function App() {
                   } ${
                     isActive
                       ? item.activeClass
-                      : 'bg-transparent border-transparent text-slate-300 hover:bg-slate-800/80 hover:border-slate-700/80 hover:text-white'
+                      : 'bg-transparent border-transparent text-slate-300 hover:bg-slate-800/80 hover:border-slate-700/80 hover:text-slate-100'
                   }`}
                 >
                   <span className={isActive ? 'text-white' : item.iconClass}>{item.icon}</span>
@@ -1655,7 +1682,13 @@ export default function App() {
               <span className="font-black bg-gradient-to-r from-fuchsia-500 via-blue-400 to-cyan-400 bg-clip-text text-transparent">
                 AI
               </span>
-              <span className="font-bold bg-gradient-to-b from-white via-slate-100 to-indigo-200 bg-clip-text text-transparent">
+              <span
+                className={`font-bold bg-gradient-to-b bg-clip-text text-transparent ${
+                  isDarkMode
+                    ? 'from-white via-slate-100 to-indigo-200'
+                    : 'from-slate-900 via-slate-700 to-indigo-700'
+                }`}
+              >
                 Studio
               </span>
             </h1>
@@ -1904,7 +1937,7 @@ export default function App() {
                             <div className="absolute inset-0 bg-purple-600/20 pointer-events-none transition z-10" />
                           )}
                           <div
-                            className={`absolute top-2.5 left-2.5 z-10 h-6 w-6 rounded-lg border-2 flex items-center justify-center transition shadow-md ${
+                            className={`dark-surface absolute top-2.5 left-2.5 z-10 h-6 w-6 rounded-lg border-2 flex items-center justify-center transition shadow-md ${
                               isSelected
                                 ? 'bg-purple-600 border-purple-400 text-white'
                                 : 'bg-slate-950/75 border-slate-300/80 text-transparent backdrop-blur-sm group-hover:border-purple-300'
@@ -1916,7 +1949,7 @@ export default function App() {
                       )}
                       {!isSelectMode && (
                         <>
-                          <div className="absolute top-2 right-2 flex flex-col gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition z-[11]">
+                          <div className="dark-surface absolute top-2 right-2 flex flex-col gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition z-[11]">
                             <button
                               onClick={() => setInfoModal(item)}
                               className="p-2 bg-slate-950/80 hover:bg-slate-950 text-blue-400 rounded-lg backdrop-blur shadow"
@@ -1943,7 +1976,7 @@ export default function App() {
                               <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
-                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent opacity-100 sm:opacity-0 group-hover:opacity-100 transition flex items-end p-4 z-10 pointer-events-none">
+                          <div className="dark-surface absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent opacity-100 sm:opacity-0 group-hover:opacity-100 transition flex items-end p-4 z-10 pointer-events-none">
                             <div className="flex space-x-2 w-full pointer-events-auto">
                               <button
                                 onClick={() => downloadMedia(item.type === 'video' ? item.videoUrl : item.imageUrl, item.type === 'video' ? 'video' : 'image', index, item.videoBlob)}
@@ -2007,7 +2040,7 @@ export default function App() {
                         </>
                       )}
                       <span
-                        className={`absolute top-3 z-10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-slate-950/70 backdrop-blur rounded border ${
+                        className={`dark-surface absolute top-3 z-10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-slate-950/70 backdrop-blur rounded border ${
                           isSelectMode ? 'left-11' : 'left-3'
                         } ${
                           item.type === 'upscale'
@@ -2072,7 +2105,7 @@ export default function App() {
                         onClick={() => {
                           navigator.clipboard.writeText(prompt);
                         }}
-                        className="text-xs text-slate-400 hover:text-white flex items-center space-x-1"
+                        className="text-xs text-slate-400 hover:text-slate-100 flex items-center space-x-1"
                       >
                         <Copy className="h-3 w-3" />
                         <span>Copy</span>
@@ -2930,6 +2963,41 @@ export default function App() {
             </div>
 
             <div className="overflow-y-auto flex-1 py-4 space-y-5 pr-1">
+              {/* Theme Toggle (Dark / Light Mode) */}
+              <div className="flex items-center justify-between gap-4 bg-slate-950 border border-slate-800 rounded-xl p-4">
+                <div className="flex items-center space-x-3 min-w-0">
+                  <div className={`p-2 rounded-lg shrink-0 ${isDarkMode ? 'bg-purple-500/15 text-purple-400' : 'bg-amber-500/15 text-amber-400'}`}>
+                    {isDarkMode ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-100">Dark Mode</div>
+                    <p className="text-xs text-slate-400">
+                      {isDarkMode
+                        ? 'Tema gelap aktif. Matikan untuk beralih ke Light Mode.'
+                        : 'Light Mode aktif. Nyalakan untuk kembali ke tema gelap.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isDarkMode}
+                  aria-label="Toggle Dark Mode"
+                  onClick={() => setIsDarkMode((prev) => !prev)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                    isDarkMode
+                      ? 'bg-purple-600 border-purple-500'
+                      : 'bg-slate-700 border-slate-600'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                      isDarkMode ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
               <div>
                 <label className="text-sm font-medium text-slate-200 block mb-1">
                   Paste Hugging Face Tokens (One per line / Press Enter)

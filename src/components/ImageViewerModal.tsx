@@ -328,7 +328,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   if (!activeMedia) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 select-none">
+    <div className="dark-surface fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 select-none">
       <div
         ref={containerRef}
         className="relative w-full h-full flex items-center justify-center overflow-hidden touch-none"

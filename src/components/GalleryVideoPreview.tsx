@@ -167,7 +167,7 @@ export const GalleryVideoPreview: React.FC<GalleryVideoPreviewProps> = ({
             setIsManualPlaying((prev) => !prev);
           }}
           title={shouldPlay ? 'Pause Preview' : 'Play Preview'}
-          className={`absolute z-30 p-3 rounded-full bg-slate-950/70 hover:bg-pink-600/90 text-white backdrop-blur-sm border border-white/15 shadow-lg transition ${
+          className={`dark-surface absolute z-30 p-3 rounded-full bg-slate-950/70 hover:bg-pink-600/90 text-white backdrop-blur-sm border border-white/15 shadow-lg transition ${
             shouldPlay ? 'opacity-0 group-hover:opacity-100' : 'opacity-90 hover:scale-110'
           }`}
         >
